@@ -1151,6 +1151,7 @@ body.embed main{padding:20px 24px 32px}
     if (!S.bonds) return '<span style="color:var(--teal);font-weight:600">' + h(n) + '</span>';
     var r = resolve(n), ms = mstate(n), tip = r.state === 'ok' ? 'ERP: ' + hitNames(r.hits).join(', ') + (r.siteOnly ? ' [현장관리에만 있음 · 채권관리 등록되면 자동 연결]' : '') + (r.ctr ? ' (계약서 연결)' : r.manual ? ' (직접 매칭)' : ' (자동)') : r.state === 'none' ? 'X' : ms === 'wait' ? '계약금 대기 — ERP 현장관리에 등록되면 매칭하세요' : (r.lost ? 'ERP에서 사라진 발전소: ' + r.lost.join(', ') : r.off ? '자금현황 발전소 목록에 없음(현장관리에만 있음): ' + r.off.join(', ') : 'ERP 채권관리·현장관리에서 못 찾음') + ' — 눌러서 매칭';
     var hn = ms === 'ok' ? hitNames(r.hits) : [], sub = hn.length && hn.join(', ') !== n && hitGroup(r.hits) ? '<span class="fs-sub" style="color:#075985">→ ' + h(hn.join(', ')) + '</span>' : '';
+    var cmx = (S.ctrMatch || {})[n]; if (!sub && cmx && cmx.key && cmx.title) sub = '<span class="fs-sub" style="color:#92400E">계약서: ' + h(cmx.title.length > 24 ? cmx.title.slice(0, 24) + '…' : cmx.title) + (r.state === 'ok' ? '' : ' · 현장 미연결') + '</span>';
     return '<button class="mchip" data-mm="' + h(n) + '" title="' + h(tip) + '" style="' + MCOL[ms] + '">' + (ms === 'ok' ? (quiet ? '' : '✓ ') : ms === 'bad' ? '! ' : '') + h(n) + '</button>' + sub;
   }
   function matchStats(L) {
@@ -1514,6 +1515,8 @@ body.embed main{padding:20px 24px 32px}
       '<div style="display:flex;flex-wrap:wrap;gap:6px">' + (m.sel.map(function (s, i) {
         return '<span class="chip" style="' + MCOL.ok + ';display:inline-flex;align-items:center;gap:4px">' + h(s.src) + ' · ' + h(s.name) + '<button class="mx" data-mdel="' + i + '" aria-label="' + h(s.name) + ' 빼기">×</button></span>';
       }).join('') || '<span class="muted">아직 고른 발전소가 없습니다.</span>') + '</div></div>') +
+      (cm && cm.key ? '<div style="display:flex;flex-direction:column;gap:6px"><span class="lbl">계약서 매칭 <span class="muted" style="font-weight:400">(' + (r.ctr && r.state === 'ok' ? '현장에 연결됨 · ' + h(hitNames(r.hits).join(', ')) : '아직 현장 연결 전 · 연결되면 자동으로 이어져요') + ')</span></span>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px"><span class="chip" style="' + MCOL.ok + ';display:inline-flex;align-items:center;gap:4px">계약서 · ' + h(cm.title) + '<button class="mx" data-mact="ctrclear" aria-label="계약서 매칭 해제">×</button></span></div></div>' : '') +
       (S.mmMsg ? '<div class="' + (/실패|오류|않|없/.test(S.mmMsg) ? 'err' : 'warn') + '">' + h(S.mmMsg) + '</div>' : '') +
       (m.src === '계약서' ? '<div class="muted" style="font-size:12px;line-height:1.6">원본 이름은 바뀌지 않고 이 브라우저에만 저장됩니다. 계약서가 현장에 연결되면 이 발전소도 그 현장으로 자동 매칭돼요.</div>' :
 '<div class="muted" style="font-size:12px;line-height:1.6">저장하면 원본 일자별 기록 · 입금내역 · 기자재 지급내역의 발전소명 <b>' + h(m.name) + '</b>이(가) ' +
@@ -1583,7 +1586,7 @@ body.embed main{padding:20px 24px 32px}
       var nm = S.mm.name, pick = t.dataset.mact === 'ctrsave' ? S.mm.ctr : null;
       if (t.dataset.mact === 'ctrsave' && !pick) return;
       S.ctrMatch[nm] = { key: pick ? pick.key : '', title: pick ? pick.title : '', at: new Date().toISOString().slice(0, 10) }; ctrStoreSave();
-      resetMatchCache(); S.mbMsg = nm + ' → ' + (pick ? '계약서 「' + pick.title + '」와 매칭했습니다 (이 브라우저에 저장)' : '계약금 대기로 표시했습니다 (이 브라우저에 저장)'); closeMatch(); render();
+      resetMatchCache(); S.mbMsg = nm + ' → ' + (pick ? '계약서 「' + pick.title + '」와 매칭 완료 · 현장에 연결되면 자동으로 이어집니다' : '계약금 대기로 표시했습니다 · 계약서가 생기면 다시 매칭해 주세요'); closeMatch(); render();
     }
     else if (t.dataset.mact === 'ctrclear') { delete S.ctrMatch[S.mm.name]; ctrStoreSave(); resetMatchCache(); S.mbMsg = S.mm.name + ' 계약서 매칭을 해제했습니다'; closeMatch(); render(); }
     else if (t.dataset.mact === 'none') saveMatch({ none: true });
