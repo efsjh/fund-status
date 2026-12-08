@@ -276,6 +276,7 @@ body.embed main{padding:20px 24px 32px}
     call('getSheets', function (r) { S.sheets = r; resetMatchCache(); });
     call('getSites', function (r) { S.sites = r; resetMatchCache(); });
     call('getMatches', function (r) { S.matches = r; resetMatchCache(); });
+    if (Object.keys(S.ctrMatch || {}).length) loadCtrs();   // 계약서로 미리 매칭해 둔 게 있으면 현장에 연결됐는지 따라가려고 계약서 목록도 받음
   }
   function showGate(msg) {
     $('main').innerHTML = '<section class="card sec" style="max-width:460px"><b style="font-size:18px">접속 키 입력</b>' +
@@ -1028,6 +1029,34 @@ body.embed main{padding:20px 24px 32px}
   }
 
   S.sites = null; S.matches = null; S.midx = null; S.mres = null; S.mf = '전체'; S.mm = null; S.mmMsg = ''; S.mmBusy = false;
+  /* ---------- 계약서 매칭 (계약금이 먼저 들어온 발전소 → ERP 계약서와 미리 매칭, 나중에 계약서가 현장에 연결되면 자동으로 따라감) ---------- */
+  var CTR_LS = 'fs-ctr-match';
+  function ctrStoreLoad() { try { return JSON.parse(localStorage.getItem(CTR_LS) || '{}') || {}; } catch (e) { return {}; } }
+  function ctrStoreSave() { try { localStorage.setItem(CTR_LS, JSON.stringify(S.ctrMatch || {})); } catch (e) {} }
+  S.ctrMatch = ctrStoreLoad(); S.ctrs = null; S.ctrsErr = ''; S.ctrsBusy = false;
+  function loadCtrs(force) {
+    if (S.ctrsBusy || (S.ctrs && !force) || !getKey()) return;
+    S.ctrsBusy = true; S.ctrsErr = '';
+    erpPost({ action: 'contracts' }).then(function (r) {
+      S.ctrsBusy = false; S.ctrs = (r && r.contracts) || []; S.ctrById = null; resetMatchCache(); render(); if (S.mm) renderMatch();
+    }).catch(function (e) { S.ctrsBusy = false; S.ctrsErr = (e && e.message) || String(e); if (S.mm) renderMatch(); });
+  }
+  function ctrById(key) {
+    if (!S.ctrs) return null;
+    if (!S.ctrById) { S.ctrById = {}; S.ctrs.forEach(function (c) { S.ctrById[c.key] = c; }); }
+    return S.ctrById[key] || null;
+  }
+  // 이름으로 저장된 계약서 매칭 → 계약서가 현장에 연결돼 있으면 그 현장(채권관리까지 따라감), 아직이면 계약금 대기
+  function ctrResolve(n) {
+    var cm = S.ctrMatch && S.ctrMatch[n]; if (!cm) return null;
+    var c = cm.key ? ctrById(cm.key) : null, hits = [];
+    if (c) (c.siteIds || []).forEach(function (id) {
+      var cur = byId('현장', id);
+      if (cur && !hits.some(function (x) { return x.id === id; })) hits.push({ src: '현장', id: id, name: cur.name, status: cur.status });
+    });
+    if (hits.length) return { state: 'ok', hits: hits, ctr: c || cm };
+    return { state: 'bad', hits: [], ctr: c || cm, ctrWait: true };
+  }
   function resetMatchCache() { S.grpC = null; S.gofC = null; S.midx = null; S.mres = null; S.depo = null; S.erpL = null; S.sugC = null; S.newS = null; S.l2n = null; }
   function getIdx() { return S.midx || (S.midx = erpIndex(items(), S.sites && S.sites.items)); }
   function byId(src, id) {
@@ -1064,7 +1093,10 @@ body.embed main{padding:20px 24px 32px}
         if (!hits.some(function (x) { return x.src === e.src && x.id === e.id; })) hits.push({ src: e.src, id: e.id, name: e.name, status: e.status });
       });
       res = lost.length ? { state: 'bad', hits: hits, manual: true, lost: lost } : { state: 'ok', hits: hits, manual: true };
-    } else res = autoMatch(getIdx(), n);
+    } else {
+      res = autoMatch(getIdx(), n);
+      if (res.state !== 'ok') { var cr = ctrResolve(n); if (cr) res = cr; }   // 이름으로는 못 찾아도, 미리 매칭해 둔 계약서가 현장에 연결돼 있으면 그 현장으로
+    }
     return (S.mres[n] = inList(res));
   }
   // 현장관리에만 있는 발전소로 매칭해도 '매칭됨'으로 인정함 (채권관리에 아직 없을 뿐)
@@ -1112,12 +1144,12 @@ body.embed main{padding:20px 24px 32px}
     if (!S.depo) { S.depo = {}; S.sheets.ledger.forEach(function (r) { if (/계약금/.test((r.memo || '') + ' ' + (r.vendor || ''))) S.depo[String(r.site || '').trim()] = 1; }); }
     return !!S.depo[n];
   }
-  function mstate(name) { var n = String(name || '').trim(), st = resolve(n).state; return st === 'bad' && hasDeposit(n) ? 'wait' : st; }
+  function mstate(name) { var n = String(name || '').trim(), r = resolve(n), st = r.state; return st === 'bad' && (r.ctrWait || hasDeposit(n)) ? 'wait' : st; }
   function siteChip(name, quiet) {
     var n = String(name || '').trim();
     if (!n) return '<span class="muted">—</span>';
     if (!S.bonds) return '<span style="color:var(--teal);font-weight:600">' + h(n) + '</span>';
-    var r = resolve(n), ms = mstate(n), tip = r.state === 'ok' ? 'ERP: ' + hitNames(r.hits).join(', ') + (r.siteOnly ? ' [현장관리에만 있음 · 채권관리 등록되면 자동 연결]' : '') + (r.manual ? ' (직접 매칭)' : ' (자동)') : r.state === 'none' ? 'X' : ms === 'wait' ? '계약금 대기 — ERP 현장관리에 등록되면 매칭하세요' : (r.lost ? 'ERP에서 사라진 발전소: ' + r.lost.join(', ') : r.off ? '자금현황 발전소 목록에 없음(현장관리에만 있음): ' + r.off.join(', ') : 'ERP 채권관리·현장관리에서 못 찾음') + ' — 눌러서 매칭';
+    var r = resolve(n), ms = mstate(n), tip = r.state === 'ok' ? 'ERP: ' + hitNames(r.hits).join(', ') + (r.siteOnly ? ' [현장관리에만 있음 · 채권관리 등록되면 자동 연결]' : '') + (r.ctr ? ' (계약서 연결)' : r.manual ? ' (직접 매칭)' : ' (자동)') : r.state === 'none' ? 'X' : ms === 'wait' ? '계약금 대기 — ERP 현장관리에 등록되면 매칭하세요' : (r.lost ? 'ERP에서 사라진 발전소: ' + r.lost.join(', ') : r.off ? '자금현황 발전소 목록에 없음(현장관리에만 있음): ' + r.off.join(', ') : 'ERP 채권관리·현장관리에서 못 찾음') + ' — 눌러서 매칭';
     var hn = ms === 'ok' ? hitNames(r.hits) : [], sub = hn.length && hn.join(', ') !== n && hitGroup(r.hits) ? '<span class="fs-sub" style="color:#075985">→ ' + h(hn.join(', ')) + '</span>' : '';
     return '<button class="mchip" data-mm="' + h(n) + '" title="' + h(tip) + '" style="' + MCOL[ms] + '">' + (ms === 'ok' ? (quiet ? '' : '✓ ') : ms === 'bad' ? '! ' : '') + h(n) + '</button>' + sub;
   }
@@ -1427,8 +1459,24 @@ body.embed main{padding:20px 24px 32px}
     return out;
   }
   function isSel(src, id) { return S.mm.sel.some(function (s) { return s.src === src && s.id === id; }); }
+  function ctrCands() {
+    var q = norm(S.mm.q), L = (S.ctrs || []).filter(function (c) { return !q || norm(c.title + c.fileName + c.folder).indexOf(q) >= 0; });
+    return L.sort(function (a, b) { return String(b.regDate || '').localeCompare(String(a.regDate || '')); });
+  }
+  function renderCtrList(el) {
+    if (S.ctrsErr) { el.innerHTML = '<div class="err" style="margin:8px">ERP 계약서 목록을 불러오지 못했습니다: ' + h(S.ctrsErr) + '</div>'; return; }
+    if (!S.ctrs) { el.innerHTML = '<div class="muted" style="padding:14px 10px">계약서 목록 불러오는 중…</div>'; loadCtrs(); return; }
+    var L = ctrCands(), LIM = 60;
+    el.innerHTML = L.slice(0, LIM).map(function (c) {
+      var on = S.mm.ctr && S.mm.ctr.key === c.key, ns = (c.siteIds || []).map(function (id) { var x = byId('현장', id); return x ? x.name : ''; }).filter(Boolean);
+      return '<button class="opt' + (on ? ' sel' : '') + '" data-mctr="' + h(c.key) + '"><b>' + (on ? '✓ ' : '') + h(c.title) + '</b>' +
+        '<small class="num">' + h(c.folder || '') + (c.contractDate ? ' · ' + h(c.contractDate) : '') + (c.amt ? ' · ' + fmt(c.amt) + '원' : '') + ' · ' + (ns.length ? '연결된 현장: ' + h(ns.join(', ')) : '현장 미연결') + '</small></button>';
+    }).join('') + (L.length ? '' : '<div class="muted" style="padding:14px 10px">검색 결과가 없습니다. 이름을 줄여서 검색해 보세요.</div>') +
+      (L.length > LIM ? '<div class="num muted" style="padding:8px 10px;font-size:12px">외 ' + (L.length - LIM) + '건 · 이름을 더 입력하세요</div>' : '');
+  }
   function renderMatchList() {
     var el = $('mmList'); if (!el) return;
+    if (S.mm.src === '계약서') { renderCtrList(el); return; }
     var L = candList(), LIM = 80;
     el.innerHTML = L.slice(0, LIM).map(function (it) {
       var on = isSel(S.mm.src, it.id);
@@ -1443,7 +1491,10 @@ body.embed main{padding:20px 24px 32px}
     var w = $('mmWrap');
     if (!w) { w = document.createElement('div'); w.id = 'mmWrap'; w.className = 'mm-bg'; document.body.appendChild(w); }
     var r = resolve(m.name), cnt = S.sheets.ledger.filter(function (x) { return String(x.site || '').trim() === m.name; }).length;
-    var cur = r.state === 'ok' ? '<span class="chip" style="' + MCOL.ok + '">' + (r.manual ? '직접 매칭됨' : '자동 매칭됨') + '</span> ' + h(hitNames(r.hits).join(', '))
+    var cm = (S.ctrMatch || {})[m.name], ctrT = function (c) { return c && c.title ? ' · 계약서: ' + h(c.title) : ''; };
+    var cur = r.ctr && r.state === 'ok' ? '<span class="chip" style="' + MCOL.ok + '">계약서로 매칭됨</span> ' + h(hitNames(r.hits).join(', ')) + ctrT(r.ctr)
+      : r.ctrWait ? '<span class="chip" style="' + MCOL.wait + '">계약금 대기</span>' + (r.ctr && r.ctr.title ? ctrT(r.ctr) + ' <span class="muted">(아직 현장에 연결 전 · 연결되면 자동으로 따라가요)</span>' : (S.ctrs || !cm || !cm.key ? ' <span class="muted">(계약서 없이 대기로만 표시)</span>' : ' <span class="muted">(계약서 목록 불러오는 중…)</span>'))
+      : r.state === 'ok' ? '<span class="chip" style="' + MCOL.ok + '">' + (r.manual ? '직접 매칭됨' : '자동 매칭됨') + '</span> ' + h(hitNames(r.hits).join(', '))
       : r.state === 'none' ? '<span class="chip" style="' + MCOL.none + '">X</span>'
       : '<span class="chip" style="' + MCOL.bad + '">미매칭</span>' + (r.lost ? ' ERP에서 사라짐: ' + h(r.lost.join(', ')) : r.off ? ' 자금현황 발전소 목록에 없음: ' + h(r.off.join(', ')) + ' <span class="muted">(현장관리에만 있음 · 채권관리에 등록되면 자동으로 다시 매칭돼요)</span>' : '');
     var siteN = S.sites ? S.sites.items.length : 0;
@@ -1452,20 +1503,26 @@ body.embed main{padding:20px 24px 32px}
       '<button class="icon-btn" data-mact="close" aria-label="닫기"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
       '<div style="font-size:13px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">현재: ' + cur + '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="tab' + (m.src === '채권' ? ' on' : '') + '" data-msrc="채권">채권관리 <span class="num">' + items().length + '</span></button>' +
-      '<button class="tab' + (m.src === '현장' ? ' on' : '') + '" data-msrc="현장"' + (S.sites ? '' : ' disabled title="ERP 현장관리를 불러오지 못했습니다"') + '>현장관리 <span class="num">' + siteN + '</span></button></div>' +
-      '<label class="box"><span class="sr">ERP 발전소 검색</span><input id="mmQ" type="search" autocomplete="off" placeholder="ERP 발전소 이름 검색" value="' + h(m.q) + '"></label>' +
+      '<button class="tab' + (m.src === '현장' ? ' on' : '') + '" data-msrc="현장"' + (S.sites ? '' : ' disabled title="ERP 현장관리를 불러오지 못했습니다"') + '>현장관리 <span class="num">' + siteN + '</span></button>' +
+      '<button class="tab' + (m.src === '계약서' ? ' on' : '') + '" data-msrc="계약서" title="ERP 현장관리에 아직 없는 발전소는 계약서와 미리 매칭해 두세요">계약서 <span class="num">' + (S.ctrs ? S.ctrs.length : '…') + '</span></button></div>' +
+      '<label class="box"><span class="sr">ERP 발전소 검색</span><input id="mmQ" type="search" autocomplete="off" placeholder="' + (m.src === '계약서' ? '계약서 제목 검색 (예: 발전소 이름)' : 'ERP 발전소 이름 검색') + '" value="' + h(m.q) + '"></label>' +
       '<div id="mmList" class="mm-list"></div>' +
-      '<div style="display:flex;flex-direction:column;gap:6px"><span class="lbl">매칭할 ERP 발전소 ' + m.sel.length + '곳 <span class="muted" style="font-weight:400">(호기를 합친 이름이면 여러 곳을 고르세요)</span></span>' +
+      (m.src === '계약서' ? '<div style="display:flex;flex-direction:column;gap:6px"><span class="lbl">매칭할 계약서 <span class="muted" style="font-weight:400">(계약서가 현장에 연결되면 이 발전소도 그 현장으로 자동 매칭돼요 · 이 브라우저에 저장)</span></span>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px">' + (m.ctr ? '<span class="chip" style="' + MCOL.wait + ';display:inline-flex;align-items:center;gap:4px">계약서 · ' + h(m.ctr.title) + '<button class="mx" data-mctr="" aria-label="계약서 빼기">×</button></span>' : '<span class="muted">아직 고른 계약서가 없습니다.</span>') + '</div></div>' : '') +
+      (m.src === '계약서' ? '' : '<div style="display:flex;flex-direction:column;gap:6px"><span class="lbl">매칭할 ERP 발전소 ' + m.sel.length + '곳 <span class="muted" style="font-weight:400">(호기를 합친 이름이면 여러 곳을 고르세요)</span></span>' +
       '<div style="display:flex;flex-wrap:wrap;gap:6px">' + (m.sel.map(function (s, i) {
         return '<span class="chip" style="' + MCOL.ok + ';display:inline-flex;align-items:center;gap:4px">' + h(s.src) + ' · ' + h(s.name) + '<button class="mx" data-mdel="' + i + '" aria-label="' + h(s.name) + ' 빼기">×</button></span>';
-      }).join('') || '<span class="muted">아직 고른 발전소가 없습니다.</span>') + '</div></div>' +
+      }).join('') || '<span class="muted">아직 고른 발전소가 없습니다.</span>') + '</div></div>') +
       (S.mmMsg ? '<div class="' + (/실패|오류|않|없/.test(S.mmMsg) ? 'err' : 'warn') + '">' + h(S.mmMsg) + '</div>' : '') +
       '<div class="muted" style="font-size:12px;line-height:1.6">저장하면 원본 일자별 기록 · 입금내역 · 기자재 지급내역의 발전소명 <b>' + h(m.name) + '</b>이(가) ' +
         (function () { var c = collapseTargets(m.sel), nm = []; c.forEach(function (x) { if (nm.indexOf(x.name) < 0) nm.push(x.name); }); return nm.length === 1 ? '<b>' + h(nm[0]) + '</b>(으)로 바뀝니다. X로 표시하면 X로 바뀝니다.' : nm.length > 1 ? '그대로 유지됩니다 (ERP 발전소가 여러 곳). X로 표시하면 X로 바뀝니다.' : 'X로 표시하면 X로 바뀝니다.'; })() + '</div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">' +
+      (cm ? '<button class="tab" data-mact="ctrclear">계약서 매칭 해제</button>' : '') +
       (r.manual ? '<button class="tab" data-mact="clear"' + (S.mmBusy ? ' disabled' : '') + '>직접 매칭 해제</button>' : '') +
       '<button class="tab" data-mact="none"' + (S.mmBusy ? ' disabled' : '') + '>X로 표시</button>' +
-      '<button class="tab on" data-mact="save"' + (S.mmBusy || !m.sel.length ? ' disabled' : '') + '>' + (S.mmBusy ? '저장 중…' : '매칭 저장') + '</button></div></div>';
+      (m.src === '계약서'
+        ? '<button class="tab" data-mact="waitonly" title="아직 계약서도 없을 때 · 계약금 대기로만 표시">계약서 없이 대기로만</button><button class="tab on" data-mact="ctrsave"' + (m.ctr ? '' : ' disabled') + '>계약서로 매칭 저장</button>'
+        : '<button class="tab" data-mact="ctrtab" style="background:#FEF3C7;border-color:#F3D98B;color:#92400E">계약금 대기로</button><button class="tab on" data-mact="save"' + (S.mmBusy || !m.sel.length ? ' disabled' : '') + '>' + (S.mmBusy ? '저장 중…' : '매칭 저장') + '</button>') + '</div></div>';
     renderMatchList();
   }
   function collapseTargets(sel) {
@@ -1507,7 +1564,8 @@ body.embed main{padding:20px 24px 32px}
     if (t.dataset.mm !== undefined) { if (S.bonds) openMatch(t.dataset.mm); }
     else if (t.dataset.mf) { S.mf = t.dataset.mf; render(); }
     else if (!S.mm) return;
-    else if (t.dataset.msrc) { S.mm.src = t.dataset.msrc; renderMatch(); var q = $('mmQ'); if (q) q.focus(); }
+    else if (t.dataset.msrc) { S.mm.src = t.dataset.msrc; if (S.mm.src === '계약서') loadCtrs(); renderMatch(); var q = $('mmQ'); if (q) q.focus(); }
+    else if (t.dataset.mctr !== undefined) { var ck = t.dataset.mctr; S.mm.ctr = ck ? (function () { var c = ctrById(ck); return c ? { key: c.key, title: c.title } : null; })() : null; renderMatch(); var q3 = $('mmQ'); if (q3) q3.focus(); }
     else if (t.dataset.madd) {
       var src = S.mm.src, id = t.dataset.madd, it = (src === '현장' ? S.sites.items : items()).filter(function (x) { return x.id === id; })[0];
       if (!it) return;
@@ -1518,6 +1576,14 @@ body.embed main{padding:20px 24px 32px}
     else if (t.dataset.mdel) { S.mm.sel.splice(+t.dataset.mdel, 1); renderMatch(); }
     else if (t.dataset.mact === 'close') closeMatch();
     else if (t.dataset.mact === 'save') saveMatch({ targets: S.mm.sel });
+    else if (t.dataset.mact === 'ctrtab') { S.mm.src = '계약서'; loadCtrs(); renderMatch(); var q4 = $('mmQ'); if (q4) q4.focus(); }
+    else if (t.dataset.mact === 'ctrsave' || t.dataset.mact === 'waitonly') {
+      var nm = S.mm.name, pick = t.dataset.mact === 'ctrsave' ? S.mm.ctr : null;
+      if (t.dataset.mact === 'ctrsave' && !pick) return;
+      S.ctrMatch[nm] = { key: pick ? pick.key : '', title: pick ? pick.title : '', at: new Date().toISOString().slice(0, 10) }; ctrStoreSave();
+      resetMatchCache(); S.mbMsg = nm + ' → ' + (pick ? '계약서 「' + pick.title + '」와 매칭했습니다 (이 브라우저에 저장)' : '계약금 대기로 표시했습니다 (이 브라우저에 저장)'); closeMatch(); render();
+    }
+    else if (t.dataset.mact === 'ctrclear') { delete S.ctrMatch[S.mm.name]; ctrStoreSave(); resetMatchCache(); S.mbMsg = S.mm.name + ' 계약서 매칭을 해제했습니다'; closeMatch(); render(); }
     else if (t.dataset.mact === 'none') saveMatch({ none: true });
     else if (t.dataset.mact === 'clear') saveMatch({ clear: true });
   });
@@ -2734,7 +2800,7 @@ body.embed main{padding:20px 24px 32px}
     else if (t.dataset.kind) { S.kind = t.dataset.kind; render(); }
     else if (t.dataset.cal) { var now = new Date(), ym = S.calYM || (now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2)); var d = new Date(+ym.slice(0, 4), +ym.slice(5) - 1 + (+t.dataset.cal), 1); S.calYM = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); render(); }
     else if (t.id === 'ddBtn') { S.dd = !S.dd; S.typed = ''; S.act = selAct(); renderDropdown(); if (S.dd) $('siteInput').focus(); }
-    else if (t.id === 'reloadBtn') { S.bonds = S.fund = S.sheets = S.sites = S.matches = S.comm = null; S.cmLoading = false; S.cmPR = null; resetMatchCache(); closeMatch(); S.err = {}; render(); load(); }
+    else if (t.id === 'reloadBtn') { S.bonds = S.fund = S.sheets = S.sites = S.matches = S.comm = S.ctrs = S.ctrById = null; S.cmLoading = false; S.cmPR = null; resetMatchCache(); closeMatch(); S.err = {}; render(); load(); }
     else if (t.dataset.id) { if (S.page !== 'site') { S.page = 'site'; S.tab = '전체'; } pick(t.dataset.id); }
   });
   document.addEventListener('mousedown', function (e) { if (e.target.closest('.opt, #ddBtn')) e.preventDefault(); });
