@@ -124,9 +124,9 @@ select.sel:focus{outline:none;border-color:var(--nav);box-shadow:0 0 0 3px rgba(
 .row{border-bottom:1px solid var(--line2)}
 .row:hover{background:#FAFBF9}
 .head{background:var(--surface2);border-radius:8px;border:1px solid var(--line2);color:#6F796F}
-.lg-day{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;padding:10px 12px;margin-top:12px;background:#EEF2EF;border-radius:8px;font-size:15px;color:#14301A}
-.lg-day .lg-in{margin-left:auto;color:var(--blue);font-weight:700;font-size:14px}
-.lg-day .lg-ex{color:var(--amber);font-weight:700;font-size:14px}
+.lg-day{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;padding:5px 10px;margin-top:6px;background:#EEF2EF;border-radius:6px;font-size:13px;color:#14301A}
+.lg-day .lg-in{margin-left:auto;color:var(--blue);font-weight:700;font-size:13px}
+.lg-day .lg-ex{color:var(--amber);font-weight:700;font-size:13px}
 .err{background:#FDECEB;color:#B42318}
 .warn{background:#FFF1DE;color:#7A4100}
 .cell{border:1px solid var(--line2)}
@@ -875,10 +875,10 @@ body.embed main{padding:20px 24px 32px}
     if (!S.sheets) return out;
     var L = ledgerList(), inS = 0, exS = 0, inN = 0, exN = 0;
     L.forEach(function (r) { if (r.kind === '지출') { exS += r.amt; exN++; } else { inS += r.amt; inN++; } });
-    var g = 'grid-template-columns:30px 64px minmax(100px,150px) minmax(110px,170px) minmax(0,1fr) 140px 32px';
+    var g = 'grid-template-columns:26px 54px minmax(90px,140px) minmax(90px,150px) minmax(0,1fr) 112px 28px';
     var dayStat = {}; L.forEach(function (r) { var d = dayStat[r.date] || (dayStat[r.date] = { n: 0, i: 0, e: 0 }); d.n++; if (r.kind === '지출') d.e += r.amt; else d.i += r.amt; });
     var WD = ['일', '월', '화', '수', '목', '금', '토'], lastD = null;
-    var dayHead = function (d) { var t = dayStat[d], w = WD[new Date(d + 'T00:00:00Z').getUTCDay()] || ''; return '<div class="lg-day"><span><b>' + h(d) + '</b>' + (w ? ' (' + w + ')' : '') + '</span><span class="num muted" style="font-size:13px">' + t.n + '건</span><span class="num lg-in">입금 +' + fmt(t.i) + '</span><span class="num lg-ex">지출 -' + fmt(t.e) + '</span></div>'; };
+    var dayHead = function (d) { var t = dayStat[d], w = WD[new Date(d + 'T00:00:00Z').getUTCDay()] || ''; return '<div class="lg-day"><span><b>' + h(d) + '</b>' + (w ? ' (' + w + ')' : '') + '</span><span class="num muted" style="font-size:12px">' + t.n + '건</span><span class="num lg-in">입금 +' + fmt(t.i) + '</span><span class="num lg-ex">지출 -' + fmt(t.e) + '</span></div>'; };
     var shown = L.slice(0, S.lgLimit), selN = Object.keys(S.lgSel).length, allOn = shown.length && shown.every(function (r) { return !r.r || S.lgSel[r.r]; });
     var selBar = selN ? '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:#172019;color:#FFF;position:sticky;top:8px;z-index:3">' +
         '<b style="font-size:14px">' + selN + '건 선택</b><span style="font-size:13px;opacity:.85">발전소명을</span>' +
@@ -921,9 +921,9 @@ body.embed main{padding:20px 24px 32px}
       ['전체', '입금', '지출'].map(function (k) { return '<button class="tab' + (S.kind === k ? ' on' : '') + '" data-kind="' + k + '">' + k + '</button>'; }).join('') +
       (S.bonds ? '<span style="width:1px;background:var(--line);margin:0 4px"></span>' + ['전체', '미매칭', '계약금 대기', '매칭됨'].map(function (k) { return '<button class="tab' + (S.mf === k ? ' on' : '') + '" data-mf="' + k + '">' + (k === '전체' ? '발전소 전체' : k) + '</button>'; }).join('') : '') + '</div>' +
       '<label class="box" style="flex:0 1 320px;padding-right:12px"><span class="sr">거래처 · 적요 검색</span><input type="search" id="ledgerQ" placeholder="발전소 · 거래처 · 적요 · 날짜 · 금액 검색" value="' + h(S.query) + '"></label></div>' +
-      selBar + '<div class="scroll"><div style="min-width:780px">' +
+      selBar + '<div class="scroll"><div style="min-width:700px">' +
       '<div class="head" style="' + g + '"><span><input type="checkbox" data-lgall="1"' + (allOn ? ' checked' : '') + ' aria-label="보이는 기록 모두 선택" style="width:17px;height:17px"></span><span class="th">구분</span><span class="th">발전소</span><span class="th">거래처</span><span class="th">적요</span><span class="th r">금액</span><span></span></div>' +
-      (shown.map(function (r) { var ex = r.kind === '지출', on = r.r && S.lgSel[r.r], dh = r.date !== lastD ? dayHead(lastD = r.date) : ''; return dh + '<div class="row" style="' + g + ';font-size:15px;min-height:54px' + (on ? ';background:#EBF5E4' : '') + '"><span>' + (r.r ? '<input type="checkbox" data-lgck="' + r.r + '"' + (on ? ' checked' : '') + ' aria-label="이 기록 선택" style="width:17px;height:17px">' : '') + '</span><span><span class="chip" style="' + (ex ? 'background:#FEF3C7;color:#92400E' : 'background:#DBEAFE;color:#1D4ED8') + ';border-radius:6px">' + r.kind + '</span></span><span style="min-width:0">' + siteChip(r.site) + '</span><span style="font-weight:700">' + h(r.vendor) + '</span><span style="color:var(--sub2)">' + h(r.memo) + '</span><span class="num r" style="font-size:16px;font-weight:700;color:' + (ex ? 'var(--amber)' : 'var(--blue)') + '">' + (ex ? '-' : '+') + fmt(r.amt) + '</span>' + (r.r ? '<button class="le-btn" data-lgr="' + r.r + '" aria-label="이 기록 수정 · 삭제" title="수정 · 삭제">' + PEN_SVG + '</button>' : '<span></span>') + '</div>'; }).join('') || '<div class="muted" style="padding:28px 0;text-align:center">검색 결과가 없습니다.</div>') +
+      (shown.map(function (r) { var ex = r.kind === '지출', on = r.r && S.lgSel[r.r], dh = r.date !== lastD ? dayHead(lastD = r.date) : ''; return dh + '<div class="row" style="' + g + ';font-size:13px;min-height:34px' + (on ? ';background:#EBF5E4' : '') + '"><span>' + (r.r ? '<input type="checkbox" data-lgck="' + r.r + '"' + (on ? ' checked' : '') + ' aria-label="이 기록 선택" style="width:17px;height:17px">' : '') + '</span><span><span class="chip" style="' + (ex ? 'background:#FEF3C7;color:#92400E' : 'background:#DBEAFE;color:#1D4ED8') + ';border-radius:6px">' + r.kind + '</span></span><span style="min-width:0">' + siteChip(r.site, 1) + '</span><span style="font-weight:600">' + h(r.vendor) + '</span><span style="color:var(--sub2)">' + h(r.memo) + '</span><span class="num r" style="font-size:14px;font-weight:600;color:' + (ex ? 'var(--amber)' : 'var(--blue)') + '">' + (ex ? '-' : '+') + fmt(r.amt) + '</span>' + (r.r ? '<button class="le-btn" data-lgr="' + r.r + '" aria-label="이 기록 수정 · 삭제" title="수정 · 삭제">' + PEN_SVG + '</button>' : '<span></span>') + '</div>'; }).join('') || '<div class="muted" style="padding:28px 0;text-align:center">검색 결과가 없습니다.</div>') +
       (L.length > lim ? '<div style="display:flex;justify-content:center;padding:12px"><button class="tab" data-lgmore="1">' + Math.min(300, L.length - lim) + '건 더 보기 <span class="num muted">(' + lim + ' / ' + L.length + ')</span></button></div>' : '') +
       '</div></div></section>';
   }
@@ -1113,13 +1113,13 @@ body.embed main{padding:20px 24px 32px}
     return !!S.depo[n];
   }
   function mstate(name) { var n = String(name || '').trim(), st = resolve(n).state; return st === 'bad' && hasDeposit(n) ? 'wait' : st; }
-  function siteChip(name) {
+  function siteChip(name, quiet) {
     var n = String(name || '').trim();
     if (!n) return '<span class="muted">—</span>';
     if (!S.bonds) return '<span style="color:var(--teal);font-weight:600">' + h(n) + '</span>';
     var r = resolve(n), ms = mstate(n), tip = r.state === 'ok' ? 'ERP: ' + hitNames(r.hits).join(', ') + (r.siteOnly ? ' [현장관리에만 있음 · 채권관리 등록되면 자동 연결]' : '') + (r.manual ? ' (직접 매칭)' : ' (자동)') : r.state === 'none' ? 'X' : ms === 'wait' ? '계약금 대기 — ERP 현장관리에 등록되면 매칭하세요' : (r.lost ? 'ERP에서 사라진 발전소: ' + r.lost.join(', ') : r.off ? '자금현황 발전소 목록에 없음(현장관리에만 있음): ' + r.off.join(', ') : 'ERP 채권관리·현장관리에서 못 찾음') + ' — 눌러서 매칭';
     var hn = ms === 'ok' ? hitNames(r.hits) : [], sub = hn.length && hn.join(', ') !== n && hitGroup(r.hits) ? '<span class="fs-sub" style="color:#075985">→ ' + h(hn.join(', ')) + '</span>' : '';
-    return '<button class="mchip" data-mm="' + h(n) + '" title="' + h(tip) + '" style="' + MCOL[ms] + '">' + (ms === 'ok' ? '✓ ' : ms === 'bad' ? '! ' : '') + h(n) + '</button>' + sub;
+    return '<button class="mchip" data-mm="' + h(n) + '" title="' + h(tip) + '" style="' + MCOL[ms] + '">' + (ms === 'ok' ? (quiet ? '' : '✓ ') : ms === 'bad' ? '! ' : '') + h(n) + '</button>' + sub;
   }
   function matchStats(L) {
     var names = {}, st = { ok: [], bad: [], wait: [], none: [] };
