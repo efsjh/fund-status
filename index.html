@@ -124,6 +124,9 @@ select.sel:focus{outline:none;border-color:var(--nav);box-shadow:0 0 0 3px rgba(
 .row{border-bottom:1px solid var(--line2)}
 .row:hover{background:#FAFBF9}
 .head{background:var(--surface2);border-radius:8px;border:1px solid var(--line2);color:#6F796F}
+.lg-day{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;padding:10px 12px;margin-top:12px;background:#EEF2EF;border-radius:8px;font-size:15px;color:#14301A}
+.lg-day .lg-in{margin-left:auto;color:var(--blue);font-weight:700;font-size:14px}
+.lg-day .lg-ex{color:var(--amber);font-weight:700;font-size:14px}
 .err{background:#FDECEB;color:#B42318}
 .warn{background:#FFF1DE;color:#7A4100}
 .cell{border:1px solid var(--line2)}
@@ -379,9 +382,9 @@ body.embed main{padding:20px 24px 32px}
       var d = it.inspectionDate || '';
       if (S.month === 'none' ? d : (S.month && d.slice(0, 7) !== S.month)) return false;
       if (!tq) return true;
-      return norm(it.name).indexOf(tq) >= 0 || norm(dn(it)).indexOf(tq) >= 0 || norm(it.sheetName).indexOf(tq) >= 0 || (it.mergedMembers || []).some(function (m) { return norm(m).indexOf(tq) >= 0; });
+      return norm(it.name).indexOf(tq) >= 0 || norm(it.sheetName).indexOf(tq) >= 0 || (it.mergedMembers || []).some(function (m) { return norm(m).indexOf(tq) >= 0; });
     });
-    if (tq) list.sort(function (a, b) { return (norm(dn(a)).indexOf(tq) === 0 || norm(a.name).indexOf(tq) === 0 ? 0 : 1) - (norm(dn(b)).indexOf(tq) === 0 || norm(b.name).indexOf(tq) === 0 ? 0 : 1); });
+    if (tq) list.sort(function (a, b) { return (norm(a.name).indexOf(tq) === 0 ? 0 : 1) - (norm(b.name).indexOf(tq) === 0 ? 0 : 1); });
     return list;
   }
 
@@ -424,13 +427,12 @@ body.embed main{padding:20px 24px 32px}
     var out = '<header style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px">' +
       '<div style="display:flex;flex-direction:column;gap:6px;min-width:0">' +
         '<span class="muted">현장별 자금현황</span>' +
-        '<h1 style="margin:0;font-size:28px;font-weight:700;letter-spacing:-.01em">' + h(sel ? dn(sel) : '현장별 자금현황') + '</h1>' +
+        '<h1 style="margin:0;font-size:28px;font-weight:700;letter-spacing:-.01em">' + h(sel ? sel.name : '현장별 자금현황') + '</h1>' +
         (sel ? '<span style="display:flex;flex-wrap:wrap;gap:8px"><span class="chip num ' + dateCls(sel) + '">사용전검사 ' + h(dateTxt(sel)) + '</span>' +
           (sel.merged ? '<span class="chip c-merge">' + h(mergeTxt(sel)) + '</span>' : '') +
           (sel.fsGroup ? '<span class="chip c-fsg">' + h(mergeTxt(sel)) + '</span>' : '') +
           (sel.status ? '<span class="chip c-none">' + h(sel.status) + '</span>' : '') + '</span>' : '') +
         groupBar(sel) +
-        (sel && !sel.isNew && !sel.fsGroup && !RO && S.matches ? '<span style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' + (dn(sel) !== sel.name ? '<span class="muted" style="font-size:12px">ERP 이름: <b>' + h(sel.name) + '</b></span>' : '') + '<button class="tab" data-dsp="' + h(sel.id) + '" style="min-height:30px;padding:3px 12px;font-size:13px" title="ERP·시트 이름은 그대로 두고 이 화면에서만 다른 이름으로 보여줍니다">표시 이름 바꾸기</button></span>' : '') +
         '<span class="muted">' + h(meta.join('  ·  ')) + '</span>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:10px;flex:0 1 480px;min-width:260px">' +
@@ -439,7 +441,7 @@ body.embed main{padding:20px 24px 32px}
           '<label class="field" style="flex:0 0 150px"><span>사용전검사 월</span><select class="sel" id="monthSel">' + mOpts + '</select></label>' +
           '<div class="field" style="flex:1 1 260px;min-width:0;position:relative">' +
             '<label for="siteInput">발전소 선택 <span class="num" id="optCount" style="font-weight:400;color:var(--sub)"></span></label>' +
-            '<span class="box"><input id="siteInput" role="combobox" aria-expanded="false" aria-controls="ddList" autocomplete="off" placeholder="발전소명 입력 (예: 보성)" data-real="' + h(sel ? sel.name : '') + '" value="' + h(sel ? dn(sel) : '') + '">' +
+            '<span class="box"><input id="siteInput" role="combobox" aria-expanded="false" aria-controls="ddList" autocomplete="off" placeholder="발전소명 입력 (예: 보성)" value="' + h(sel ? sel.name : '') + '">' +
             '<button class="icon-btn" id="ddBtn" aria-label="발전소 목록 열기"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></span>' +
             '<div class="dd" id="ddList" role="listbox" hidden></div>' +
           '</div>' +
@@ -567,38 +569,6 @@ body.embed main{padding:20px 24px 32px}
     });
     out.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     return (S.grpC = out);
-  }
-  /* ---------- 표시 이름 (이 화면에서만 다르게 보이는 이름 — 예: 명성이앤지 → 명성이앤지(개인)) ----------
-     ERP·시트에서 불러오는 이름은 그대로 두고, 화면에 보이는 이름만 바꿈. 검색은 원래 이름·표시 이름 둘 다 됨.
-     저장은 발전소 매칭 저장소에 '§표시이름§표시할이름' 항목(대상 = 그 발전소)으로 넣음 */
-  var DSP = '§표시이름§';
-  function dspMap() {
-    if (S.dspC) return S.dspC;
-    var o = {};
-    (S.matches || []).forEach(function (m) {
-      if (!m || String(m.name || '').indexOf(DSP) !== 0 || !m.targets || !m.targets[0]) return;
-      var t = m.targets[0], lab = m.name.slice(DSP.length);
-      var it = t.id ? byId('채권', t.id) : null;
-      if (!it && S.bonds) { var L = inBonds(getIdx(), t.name); it = L && !ambiguous(L) ? byId('채권', L[0].id) : null; }   // ERP id가 바뀌었으면 이름으로 다시 찾기
-      var id = it ? it.id : (t.id || '');
-      if (id && lab) o[id] = lab;
-    });
-    return (S.dspC = o);
-  }
-  function dn(it) { if (!it) return ''; return (S.matches && dspMap()[it.id]) || it.name; }
-  function saveDsp(it) {
-    if (!it || RO) return;
-    var cur = dspMap()[it.id] || '';
-    var v = window.prompt('"' + it.name + '"을(를) 이 화면에서 어떤 이름으로 보여줄까요?\n(ERP·시트 이름은 그대로이고, 화면 표시만 바뀝니다. 비우고 확인하면 원래 이름으로 돌아갑니다.)', cur || it.name);
-    if (v === null) return;
-    v = v.trim(); if (v === it.name) v = '';
-    if (v === cur) return;
-    if (v && allItems().some(function (x) { return x.id !== it.id && (x.name === v || dspMap()[x.id] === v); })) { toast('"' + v + '" 이름은 다른 발전소가 이미 쓰고 있어요.'); return; }
-    var p = Promise.resolve();
-    if (v) p = p.then(function () { return grpPost({ name: DSP + v, targets: [{ src: '채권', id: it.id, name: it.name }] }); });
-    if (cur) p = p.then(function () { return grpPost({ name: DSP + cur, clear: true }); });
-    p.then(function () { resetMatchCache(); render(); toast(v ? '"' + it.name + '" → "' + v + '"(으)로 보이게 저장했어요.' : '"' + it.name + '" 원래 이름으로 되돌렸어요.'); })
-     .catch(function (e) { resetMatchCache(); render(); toast('표시 이름 저장 실패: ' + ((e && e.message) || e)); });
   }
   function groupOf() { if (S.gofC && S.grpC) return S.gofC; var o = {}; groups().forEach(function (g) { g.members.forEach(function (m) { o[m.id] = g; }); }); return (S.gofC = o); }
   // 매칭된 ERP 발전소 이름 표시: 자금현황에서 병합한 호기는 병합 이름(예: 선호1~2호)으로 묶어서 보여줌
@@ -812,7 +782,6 @@ body.embed main{padding:20px 24px 32px}
     if (e.target.id === 'gmWrap') { closeGroup(); return; }
     var t = e.target.closest('button'); if (!t) return;
     if (t.dataset.grp) { if (!RO && S.bonds) openGroup(t.dataset.grp); return; }
-    if (t.dataset.dsp) { saveDsp(byId('채권', t.dataset.dsp)); return; }
     if (!S.gm) return;
     if (t.dataset.gadd) { var i = S.gm.sel.indexOf(t.dataset.gadd); if (i >= 0) S.gm.sel.splice(i, 1); else S.gm.sel.push(t.dataset.gadd); gmAuto(); renderGroup(); var q = $('gmQ'); if (q) q.focus(); }
     else if (t.dataset.gdel) { S.gm.sel = S.gm.sel.filter(function (x) { return x !== t.dataset.gdel; }); gmAuto(); renderGroup(); }
@@ -837,7 +806,7 @@ body.embed main{padding:20px 24px 32px}
     if (S.act >= Math.min(list.length, LIMIT)) S.act = 0;
     dd.innerHTML = list.slice(0, LIMIT).map(function (it, i) {
       return '<button class="opt' + (it.id === S.selId ? ' sel' : '') + (i === S.act ? ' act' : '') + '" role="option" data-id="' + h(it.id) + '">' +
-        '<b>' + h(dn(it)) + (dn(it) !== it.name ? ' <span class="muted" style="font-weight:400;font-size:12px">ERP ' + h(it.name) + '</span>' : '') + (it.merged ? ' <span class="chip c-merge" style="font-size:11px;padding:1px 7px">' + h(mergeTxt(it)) + '</span>' : '') + (it.fsGroup ? ' <span class="chip c-fsg" style="font-size:11px;padding:1px 7px">' + h(mergeTxt(it)) + '</span>' : '') + '</b>' +
+        '<b>' + h(it.name) + (it.merged ? ' <span class="chip c-merge" style="font-size:11px;padding:1px 7px">' + h(mergeTxt(it)) + '</span>' : '') + (it.fsGroup ? ' <span class="chip c-fsg" style="font-size:11px;padding:1px 7px">' + h(mergeTxt(it)) + '</span>' : '') + '</b>' +
         '<small class="num">' + (it.fsGroup ? h(it.members.map(function (m) { return m.name; }).join(' + ')) + ' · ' : '') + '사용전검사 ' + h(dateTxt(it)) + (it.status && S.tab === '전체' ? ' · ' + h(it.status) : '') + '</small></button>';
     }).join('') + (list.length ? '' : '<div class="muted" style="padding:14px 10px">조건에 맞는 발전소가 없습니다.</div>') +
       (list.length > LIMIT ? '<div class="num muted" style="padding:8px 10px;font-size:12px">외 ' + (list.length - LIMIT) + '개 — 이름을 더 입력하거나 월을 선택하세요</div>' : '');
@@ -906,7 +875,10 @@ body.embed main{padding:20px 24px 32px}
     if (!S.sheets) return out;
     var L = ledgerList(), inS = 0, exS = 0, inN = 0, exN = 0;
     L.forEach(function (r) { if (r.kind === '지출') { exS += r.amt; exN++; } else { inS += r.amt; inN++; } });
-    var g = 'grid-template-columns:30px 104px 64px minmax(100px,150px) minmax(110px,170px) minmax(0,1fr) 136px 32px';
+    var g = 'grid-template-columns:30px 64px minmax(100px,150px) minmax(110px,170px) minmax(0,1fr) 140px 32px';
+    var dayStat = {}; L.forEach(function (r) { var d = dayStat[r.date] || (dayStat[r.date] = { n: 0, i: 0, e: 0 }); d.n++; if (r.kind === '지출') d.e += r.amt; else d.i += r.amt; });
+    var WD = ['일', '월', '화', '수', '목', '금', '토'], lastD = null;
+    var dayHead = function (d) { var t = dayStat[d], w = WD[new Date(d + 'T00:00:00Z').getUTCDay()] || ''; return '<div class="lg-day"><span><b>' + h(d) + '</b>' + (w ? ' (' + w + ')' : '') + '</span><span class="num muted" style="font-size:13px">' + t.n + '건</span><span class="num lg-in">입금 +' + fmt(t.i) + '</span><span class="num lg-ex">지출 -' + fmt(t.e) + '</span></div>'; };
     var shown = L.slice(0, S.lgLimit), selN = Object.keys(S.lgSel).length, allOn = shown.length && shown.every(function (r) { return !r.r || S.lgSel[r.r]; });
     var selBar = selN ? '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:#172019;color:#FFF;position:sticky;top:8px;z-index:3">' +
         '<b style="font-size:14px">' + selN + '건 선택</b><span style="font-size:13px;opacity:.85">발전소명을</span>' +
@@ -949,9 +921,9 @@ body.embed main{padding:20px 24px 32px}
       ['전체', '입금', '지출'].map(function (k) { return '<button class="tab' + (S.kind === k ? ' on' : '') + '" data-kind="' + k + '">' + k + '</button>'; }).join('') +
       (S.bonds ? '<span style="width:1px;background:var(--line);margin:0 4px"></span>' + ['전체', '미매칭', '계약금 대기', '매칭됨'].map(function (k) { return '<button class="tab' + (S.mf === k ? ' on' : '') + '" data-mf="' + k + '">' + (k === '전체' ? '발전소 전체' : k) + '</button>'; }).join('') : '') + '</div>' +
       '<label class="box" style="flex:0 1 320px;padding-right:12px"><span class="sr">거래처 · 적요 검색</span><input type="search" id="ledgerQ" placeholder="발전소 · 거래처 · 적요 · 날짜 · 금액 검색" value="' + h(S.query) + '"></label></div>' +
-      selBar + '<div class="scroll"><div style="min-width:890px">' +
-      '<div class="head" style="' + g + '"><span><input type="checkbox" data-lgall="1"' + (allOn ? ' checked' : '') + ' aria-label="보이는 기록 모두 선택" style="width:17px;height:17px"></span><span class="th">일자</span><span class="th">구분</span><span class="th">발전소</span><span class="th">거래처</span><span class="th">적요</span><span class="th r">금액</span><span></span></div>' +
-      (shown.map(function (r) { var ex = r.kind === '지출', on = r.r && S.lgSel[r.r]; return '<div class="row" style="' + g + ';font-size:14px' + (on ? ';background:#EBF5E4' : '') + '"><span>' + (r.r ? '<input type="checkbox" data-lgck="' + r.r + '"' + (on ? ' checked' : '') + ' aria-label="이 기록 선택" style="width:17px;height:17px">' : '') + '</span><span class="num" style="color:var(--sub2)">' + r.date + '</span><span><span class="chip" style="' + (ex ? 'background:#FEF3C7;color:#92400E' : 'background:#DBEAFE;color:#1D4ED8') + ';border-radius:6px">' + r.kind + '</span></span><span style="min-width:0">' + siteChip(r.site) + '</span><span style="font-weight:600">' + h(r.vendor) + '</span><span style="color:var(--sub2)">' + h(r.memo) + '</span><span class="num r" style="font-weight:600;color:' + (ex ? 'var(--amber)' : 'var(--blue)') + '">' + (ex ? '-' : '+') + fmt(r.amt) + '</span>' + (r.r ? '<button class="le-btn" data-lgr="' + r.r + '" aria-label="이 기록 수정 · 삭제" title="수정 · 삭제">' + PEN_SVG + '</button>' : '<span></span>') + '</div>'; }).join('') || '<div class="muted" style="padding:28px 0;text-align:center">검색 결과가 없습니다.</div>') +
+      selBar + '<div class="scroll"><div style="min-width:780px">' +
+      '<div class="head" style="' + g + '"><span><input type="checkbox" data-lgall="1"' + (allOn ? ' checked' : '') + ' aria-label="보이는 기록 모두 선택" style="width:17px;height:17px"></span><span class="th">구분</span><span class="th">발전소</span><span class="th">거래처</span><span class="th">적요</span><span class="th r">금액</span><span></span></div>' +
+      (shown.map(function (r) { var ex = r.kind === '지출', on = r.r && S.lgSel[r.r], dh = r.date !== lastD ? dayHead(lastD = r.date) : ''; return dh + '<div class="row" style="' + g + ';font-size:15px;min-height:54px' + (on ? ';background:#EBF5E4' : '') + '"><span>' + (r.r ? '<input type="checkbox" data-lgck="' + r.r + '"' + (on ? ' checked' : '') + ' aria-label="이 기록 선택" style="width:17px;height:17px">' : '') + '</span><span><span class="chip" style="' + (ex ? 'background:#FEF3C7;color:#92400E' : 'background:#DBEAFE;color:#1D4ED8') + ';border-radius:6px">' + r.kind + '</span></span><span style="min-width:0">' + siteChip(r.site) + '</span><span style="font-weight:700">' + h(r.vendor) + '</span><span style="color:var(--sub2)">' + h(r.memo) + '</span><span class="num r" style="font-size:16px;font-weight:700;color:' + (ex ? 'var(--amber)' : 'var(--blue)') + '">' + (ex ? '-' : '+') + fmt(r.amt) + '</span>' + (r.r ? '<button class="le-btn" data-lgr="' + r.r + '" aria-label="이 기록 수정 · 삭제" title="수정 · 삭제">' + PEN_SVG + '</button>' : '<span></span>') + '</div>'; }).join('') || '<div class="muted" style="padding:28px 0;text-align:center">검색 결과가 없습니다.</div>') +
       (L.length > lim ? '<div style="display:flex;justify-content:center;padding:12px"><button class="tab" data-lgmore="1">' + Math.min(300, L.length - lim) + '건 더 보기 <span class="num muted">(' + lim + ' / ' + L.length + ')</span></button></div>' : '') +
       '</div></div></section>';
   }
@@ -1056,7 +1028,7 @@ body.embed main{padding:20px 24px 32px}
   }
 
   S.sites = null; S.matches = null; S.midx = null; S.mres = null; S.mf = '전체'; S.mm = null; S.mmMsg = ''; S.mmBusy = false;
-  function resetMatchCache() { S.dspC = null; S.grpC = null; S.gofC = null; S.midx = null; S.mres = null; S.depo = null; S.erpL = null; S.sugC = null; S.newS = null; S.l2n = null; }
+  function resetMatchCache() { S.grpC = null; S.gofC = null; S.midx = null; S.mres = null; S.depo = null; S.erpL = null; S.sugC = null; S.newS = null; S.l2n = null; }
   function getIdx() { return S.midx || (S.midx = erpIndex(items(), S.sites && S.sites.items)); }
   function byId(src, id) {
     var L = src === '현장' ? (S.sites && S.sites.items) : items();
@@ -2771,7 +2743,7 @@ body.embed main{padding:20px 24px 32px}
     if (e.target.id === 'siteInput') setTimeout(function () {
       if (document.activeElement && document.activeElement.id === 'siteInput') return;
       S.dd = false; S.typed = ''; var sel = allItems().filter(function (it) { return it.id === S.selId; })[0];
-      if ($('siteInput')) { $('siteInput').value = sel ? dn(sel) : ''; $('siteInput').dataset.real = sel ? sel.name : ''; } renderDropdown();
+      if ($('siteInput')) $('siteInput').value = sel ? sel.name : ''; renderDropdown();
     }, 150);
   });
   document.addEventListener('input', function (e) {
