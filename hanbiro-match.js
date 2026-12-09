@@ -717,3 +717,96 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
   window.HanbiroMatch = { open, run: runMatch, _test: { parseDoc, sitesIn, match, setData(s, a) { SITES = s; ALIASES = a; } } };
 })();
+
+
+/* 한비로 지결서 매칭 — 탭 필터 + 지급확인 한 줄 요약
+   index.html 에서 hanbiro-match.js 바로 아래에 이 파일을 추가해서 사용 */
+(function () {
+  'use strict';
+  if (window.__hmTabs) return; window.__hmTabs = true;
+
+  // 탭 → 보여줄 구역(아이콘 기준). all 은 전부.
+  var TABS = {
+    all: null,
+    ok: ['✅'],
+    fix: ['🔴', '🟡'],
+    chk: ['🟠'],
+    pend: ['⏳']
+  };
+  var NAME = { all: '결의서', ok: '일치', fix: '입력·수정', chk: '확인 필요', pend: '미승인 등' };
+  var cur = 'all';
+
+  var css = document.createElement('style');
+  css.textContent =
+    '.hm-tile[data-tab]{cursor:pointer;user-select:none}' +
+    '.hm-tile[data-tab]:hover{filter:brightness(.97)}' +
+    '.hm-tile.hm-on{outline:2px solid #2563eb;outline-offset:-2px}';
+  document.head.appendChild(css);
+
+  function tabOfTile(t) {
+    var s = (t.querySelector('span') || {}).textContent || '';
+    s = s.replace(/\s+/g, '');
+    for (var k in NAME) if (NAME[k].replace(/\s+/g, '') === s) return k;
+    return null;
+  }
+
+  // 지급 확인 원본 행(긴 줄)을 '날짜 · 금액 · 거래처' 한 줄로
+  function shortPaid(el) {
+    if (el.getAttribute('data-s')) return;
+    var tx = el.textContent || '';
+    var m = tx.match(/^\s*💳\s*전체일정표 지급 확인:\s*([\s\S]*)$/);
+    if (!m) return;
+    var parts = m[1].split('|').map(function (x) { return x.trim(); });
+    var date = parts[0] || '';
+    var amt = '';
+    for (var i = 1; i < parts.length; i++) if (/^\d{1,3}(,\d{3})+$/.test(parts[i])) { amt = parts[i]; break; }
+    var who = '';
+    for (var j = 4; j < parts.length; j++) {
+      if (/[가-힣]/.test(parts[j]) && !/^(출금|입금)$/.test(parts[j])) { who = parts[j]; break; }
+    }
+    el.setAttribute('data-s', '1');
+    el.title = m[1];
+    el.textContent = '💳 지급 확인 · ' + [date, amt, who].filter(Boolean).join(' · ');
+  }
+
+  function apply() {
+    var b = document.getElementById('hm-body');
+    if (!b) return;
+    var tiles = b.querySelectorAll('.hm-tile');
+    for (var i = 0; i < tiles.length; i++) {
+      var k = tabOfTile(tiles[i]);
+      if (!k) continue;
+      tiles[i].setAttribute('data-tab', k);
+      tiles[i].classList.toggle('hm-on', k === cur);
+    }
+    var notes = b.querySelectorAll('.hm-note.ok');
+    for (var n = 0; n < notes.length; n++) shortPaid(notes[n]);
+
+    var want = TABS[cur], show = true, seenSec = false;
+    var kids = b.children;
+    for (var c = 0; c < kids.length; c++) {
+      var el = kids[c];
+      if (el.classList.contains('hm-tiles') || el.id === 'hm-money') { el.style.display = ''; continue; }
+      if (el.classList.contains('hm-sec')) {
+        seenSec = true;
+        var ic = (el.textContent || '').trim().slice(0, 2);
+        show = !want || want.some(function (w) { return ic.indexOf(w) === 0; });
+      } else if (!seenSec) { el.style.display = ''; continue; }
+      el.style.display = show ? '' : 'none';
+    }
+  }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('.hm-tile[data-tab]');
+    if (!t) return;
+    cur = t.getAttribute('data-tab');
+    apply();
+  });
+
+  var busy = false;
+  new MutationObserver(function () {
+    if (busy) return; busy = true;
+    setTimeout(function () { try { apply(); } finally { busy = false; } }, 0);
+  }).observe(document.body, { childList: true, subtree: true });
+  apply();
+})();
