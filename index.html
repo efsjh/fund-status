@@ -797,6 +797,17 @@ body.embed main{padding:20px 24px 32px}
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.gm) closeGroup(); });
 
+  // 한비로 지결서 매칭에서 '정산완료'를 누른 발전소 표시
+  function settledTag(it) {
+    try {
+      var H = window.HMSettled; if (!H) return '';
+      var ns = [it.name].concat((it.members || []).map(function (m) { return m.name; }));
+      for (var i = 0; i < ns.length; i++) if (ns[i] && H.has(ns[i])) return ' · <span style="color:#2e7d32;font-weight:600">손익정산완료</span>';
+    } catch (e) {}
+    return '';
+  }
+  window.addEventListener('hm-settled', function () { try { renderDropdown(); } catch (e) {} });
+
   function renderDropdown() {
     var list = filtered(), LIMIT = 80, dd = $('ddList'), inp = $('siteInput');
     if (!dd) return;
@@ -808,7 +819,7 @@ body.embed main{padding:20px 24px 32px}
     dd.innerHTML = list.slice(0, LIMIT).map(function (it, i) {
       return '<button class="opt' + (it.id === S.selId ? ' sel' : '') + (i === S.act ? ' act' : '') + '" role="option" data-id="' + h(it.id) + '">' +
         '<b>' + h(it.name) + (it.merged ? ' <span class="chip c-merge" style="font-size:11px;padding:1px 7px">' + h(mergeTxt(it)) + '</span>' : '') + (it.fsGroup ? ' <span class="chip c-fsg" style="font-size:11px;padding:1px 7px">' + h(mergeTxt(it)) + '</span>' : '') + '</b>' +
-        '<small class="num">' + (it.fsGroup ? h(it.members.map(function (m) { return m.name; }).join(' + ')) + ' · ' : '') + '사용전검사 ' + h(dateTxt(it)) + (it.status && S.tab === '전체' ? ' · ' + h(it.status) : '') + '</small></button>';
+        '<small class="num">' + (it.fsGroup ? h(it.members.map(function (m) { return m.name; }).join(' + ')) + ' · ' : '') + '사용전검사 ' + h(dateTxt(it)) + (it.status && S.tab === '전체' ? ' · ' + h(it.status) : '') + settledTag(it) + '</small></button>';
     }).join('') + (list.length ? '' : '<div class="muted" style="padding:14px 10px">조건에 맞는 발전소가 없습니다.</div>') +
       (list.length > LIMIT ? '<div class="num muted" style="padding:8px 10px;font-size:12px">외 ' + (list.length - LIMIT) + '개 — 이름을 더 입력하거나 월을 선택하세요</div>' : '');
     var a = dd.querySelector('.opt.act');
