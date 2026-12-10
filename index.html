@@ -136,9 +136,12 @@ select.sel:focus{outline:none;border-color:var(--nav);box-shadow:0 0 0 3px rgba(
 .card>.lbl[style*="14px 18px 0"]{padding:8px 14px 0!important;font-size:11.5px}
 .grid-sum>div{padding:6px 14px!important;gap:1px!important}
 .grid-sum .big{font-size:16px!important}
-.s3{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
-.s3>section{flex:1 1 440px;min-width:0}
-@media (min-width:2000px){.s3{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.1fr)}}
+.s3{display:flex;flex-direction:column;gap:14px;align-items:stretch}
+.s3>section,.s3l>section{min-width:0}
+.s3l{display:flex;flex-direction:column;gap:14px;min-width:0}
+@media (min-width:1280px){.s3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+.s3 .scroll{overflow:visible}.s3 .scroll>div{min-width:0!important}
+.s3l>section{padding:12px 14px!important;gap:8px!important}
 .s3>section{padding:12px 14px!important;gap:8px!important}
 .s3 h2{font-size:14px!important}
 .s3 .row{min-height:30px!important;padding:2px 6px!important;font-size:12px!important;gap:8px!important}
@@ -592,7 +595,7 @@ body.embed main{padding:20px 24px 32px}
       }).join('') + '<div style="display:flex;justify-content:space-between;padding:8px 12px;font-weight:700"><span>합계</span><span class="num" style="color:var(--amber)">' + fmt(expSum) + '</span></div></div>';
     var exp = '<section class="card sec" style="flex:1 1 440px;min-width:0"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2>기자재 및 지출 내역</h2><span style="display:flex;gap:10px;align-items:center">' + viewBtns + '<span class="num muted" style="font-size:12px">' + site.exp.length + '건</span></span></div>' + body + '</section>';
 
-    return out + '<div class="s3">' + pnl + inSec + exp + '</div>';
+    return out + '<div class="s3"><div class="s3l">' + pnl + inSec + '</div>' + exp + '</div>';
   }
 
   /* ---------- 자금현황 전용 병합 ----------
