@@ -122,6 +122,29 @@ select.sel:focus{outline:none;border-color:var(--nav);box-shadow:0 0 0 3px rgba(
 .sec{padding:18px 20px}
 .sec h2{font-size:16px;letter-spacing:-.01em}
 .row{border-bottom:1px solid var(--line2)}
+.erp2{overflow:hidden}
+.erp2 .r5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.erp2 .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line2)}
+.erp2 .r5>div,.erp2 .r3>div{padding:6px 14px;display:flex;flex-direction:column;gap:1px;border-right:1px solid var(--line2)}
+.erp2 .r5>div:last-child,.erp2 .r3>div:last-child{border-right:0}
+.erp2 .lbl{font-size:11.5px}
+@media (max-width:720px){.erp2 .r5{grid-template-columns:repeat(2,minmax(0,1fr))}.erp2 .r3{grid-template-columns:1fr}}
+.erp>div{padding:6px 14px!important;gap:1px!important}
+.erp .num{font-size:15px!important}
+.erp>div>span:last-child:not(.num){font-size:13.5px!important}
+.erp .lbl,.grid-sum .lbl{font-size:11.5px!important}
+.card>.lbl[style*="14px 18px 0"]{padding:8px 14px 0!important;font-size:11.5px}
+.grid-sum>div{padding:6px 14px!important;gap:1px!important}
+.grid-sum .big{font-size:16px!important}
+.s3{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+.s3>section{flex:1 1 440px;min-width:0}
+@media (min-width:2000px){.s3{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.1fr)}}
+.s3>section{padding:12px 14px!important;gap:8px!important}
+.s3 h2{font-size:14px!important}
+.s3 .row{min-height:30px!important;padding:2px 6px!important;font-size:12px!important;gap:8px!important}
+.s3 .row .num{font-size:12px}
+.s3 .head{min-height:26px!important}
+.s3 .th{font-size:11px}
 .lgd{display:flex;flex-direction:column;gap:12px}
 .lgd header h1{font-size:20px!important}
 .lgd .sec{padding:12px 14px!important;gap:10px!important}
@@ -181,6 +204,18 @@ body.embed main{padding:20px 24px 32px}
 .cmx tr.sum td.cnt{text-align:center;color:#9AA89A;font-weight:500}
 .cmx tr.sum td.bal{text-align:right;font-weight:700}
 .cmx tr.sum td.act{text-align:center;padding:2px 4px}
+
+.mot{width:100%;border-collapse:collapse;font-size:13px}
+.mot th{font-size:11.5px;font-weight:600;color:var(--sub2);background:#EEF2F6;padding:7px 10px;text-align:left;white-space:nowrap}
+.mot td{padding:6px 10px;border-top:1px solid var(--line2);white-space:nowrap}
+.mot .r,.mot th.r{text-align:right}
+.mot tr[data-mom]{cursor:pointer}.mot tr[data-mom]:hover{background:#F6F8FA}
+.mot tr.mo-on{background:#EBF5E4!important;font-weight:700}
+.mot tr.mo-sub{background:#F4F6F8;color:var(--sub2);font-weight:600}
+.mot tr.mo-sub2{background:#EEF2F6;font-weight:600}
+.mot tr.mo-tot{background:#FAEEDA;font-weight:700}
+.mov{width:80px;border:1px solid #D5DCE6;border-radius:6px;padding:3px 6px;font-size:12.5px}
+.mo{gap:10px}
 </style>
 </head>
 <body>
@@ -194,6 +229,7 @@ body.embed main{padding:20px 24px 32px}
     <nav aria-label="메뉴" style="display:flex;flex-direction:column;gap:4px">
       <span class="navlbl">메인</span>
       <button class="navbtn" data-page="site">현장별 자금현황</button>
+      <button class="navbtn" data-page="monthly">월별 결산</button>
       <span class="navlbl" style="padding-top:18px">관리 시트</span>
       <button class="navbtn" data-page="calendar">채권관리 달력</button>
       <button class="navbtn" data-page="notice">미납공문 처리로그</button>
@@ -242,9 +278,10 @@ body.embed main{padding:20px 24px 32px}
   var ERP_ORIGIN = 'https://hseferp.vercel.app';
   var memKey = '';   // ERP가 넘겨준 키 (보기 모드에서는 저장하지 않고 메모리에만 둠)
   if (EMBED) { document.body.classList.add('embed'); S.page = 'site'; }
+  if (/[?&]page=monthly\b/.test(location.search)) S.page = 'monthly';   // 바로가기 주소: ?page=monthly (보기 전용 키로도 열림)
   // 보기 전용: ERP 안(embed) 또는 직원용 '보기 전용' 키로 접속한 경우 — 수정·추가·삭제 버튼을 숨김
   var RO = EMBED;
-  var VIEW_PAGES = { site: 1, ledger: 1, daily: 1 };   // 직원(보기 전용 키)에게 보여줄 메뉴
+  var VIEW_PAGES = { site: 1, monthly: 1, ledger: 1, daily: 1 };   // 직원(보기 전용 키)에게 보여줄 메뉴
   function setRole(role) {
     var v = role === 'view';
     if (v === document.body.classList.contains('viewer')) return;
@@ -411,7 +448,7 @@ body.embed main{padding:20px 24px 32px}
     var dw = $('dailyWrap');   // 일일자금일보: 웹 자금일보(Apps Script)를 한 번만 불러와 탭 전환 때도 유지
     if (S.page === 'daily') { var df = $('dailyFrame'); if (!df.src) df.src = 'https://script.google.com/macros/s/AKfycbwKjdFgBMnxzSd5j4gLr9OjEcoEJkIw2SjvL5Is7wqQFVlj8uGrfOhA6LlGgrrRy5qttQ/exec'; dw.style.display = 'flex'; $('main').style.display = 'none'; return; }
     dw.style.display = 'none'; $('main').style.display = '';
-    var html = { site: pageSite, calendar: pageCalendar, notice: pageNotice, ledger: pageLedger, commission: pageCommission }[S.page]();
+    var html = { site: pageSite, monthly: pageMonthly, calendar: pageCalendar, notice: pageNotice, ledger: pageLedger, commission: pageCommission }[S.page]();
     $('main').innerHTML = html;
     if (S.page === 'site') renderDropdown();
   }
@@ -439,8 +476,8 @@ body.embed main{padding:20px 24px 32px}
 
     var out = '<header style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px">' +
       '<div style="display:flex;flex-direction:column;gap:6px;min-width:0">' +
-        '<span class="muted">현장별 자금현황</span>' +
-        '<h1 style="margin:0;font-size:28px;font-weight:700;letter-spacing:-.01em">' + h(sel ? sel.name : '현장별 자금현황') + '</h1>' +
+        '<span class="muted" style="display:flex;align-items:center;gap:10px">현장별 자금현황' + (EMBED ? '<button class="tab" data-mopage="monthly" style="min-height:28px;padding:0 12px;font-size:12.5px">월별 결산 보기 ▸</button>' : '') + '</span>' +
+        '<h1 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em">' + h(sel ? sel.name : '현장별 자금현황') + '</h1>' +
         (sel ? '<span style="display:flex;flex-wrap:wrap;gap:8px"><span class="chip num ' + dateCls(sel) + '">사용전검사 ' + h(dateTxt(sel)) + '</span>' +
           (sel.merged ? '<span class="chip c-merge">' + h(mergeTxt(sel)) + '</span>' : '') +
           (sel.fsGroup ? '<span class="chip c-fsg">' + h(mergeTxt(sel)) + '</span>' : '') +
@@ -468,7 +505,7 @@ body.embed main{padding:20px 24px 32px}
     // ERP 채권 정보
     if (sel.isNew && sel.siteOnly) out += '<div class="warn"><b>현장관리에만 있는 발전소</b> · ERP 현장관리의 ' + h(sel.siteOnly.join(', ')) + '(으)로 매칭되어 있어요. 채권관리에 등록되면 이름이 같거나 발전량·사업주·영업지사가 같은 발전소로 자동으로 연결됩니다.</div>';
     else if (sel.isNew) out += '<div class="warn"><b>ERP 미등록 발전소</b> · 일자별 기록에만 있는 이름이에요' + (sel.wait ? ' (계약금 입금됨)' : '') + '. ERP 현장관리·채권관리에 등록되면 자동으로 연결되고, 이름이 다르면 일자별 기록의 발전소 매칭에서 맞춰 주세요.</div>';
-    else out += '<section class="card"><div style="padding:14px 18px 0" class="lbl">ERP 채권관리' + (sel.fsGroup ? ' 합계 (' + sel.members.length + '곳)' : '') + (sel.manager ? ' · 담당 ' + h(sel.manager) : '') + (sel.payType ? ' · ' + h(sel.payType) : '') + (sel.bank ? ' · ' + h(sel.bank) : '') + '</div><div class="erp">' +
+    else if (sel.fsGroup) out += '<section class="card"><div style="padding:14px 18px 0" class="lbl">ERP 채권관리' + (sel.fsGroup ? ' 합계 (' + sel.members.length + '곳)' : '') + (sel.manager ? ' · 담당 ' + h(sel.manager) : '') + (sel.payType ? ' · ' + h(sel.payType) : '') + (sel.bank ? ' · ' + h(sel.bank) : '') + '</div><div class="erp">' +
       [['총 계약금액', sel.contractAmount], ['추가공사', sel.extraWork], ['수금', sel.collected], ['잔금', sel.balance]].map(function (x) {
         return '<div><span class="lbl">' + x[0] + '</span><span class="num" style="font-size:17px;font-weight:700;' + (x[0] === '잔금' && x[1] > 0 ? 'color:var(--red)' : '') + '">' + fmt(x[1]) + '</span></div>';
       }).join('') + '<div><span class="lbl">회수 기간</span><span style="font-size:15px;font-weight:600">' + h(sel.collectPeriod || '—') + '</span></div></div>' + (sel.fsGroup ? groupErpRows(sel) : '') + '</section>';
@@ -484,7 +521,13 @@ body.embed main{padding:20px 24px 32px}
     if (ip.src !== 'sheet') { var s2 = {}; for (var q2 in site) s2[q2] = site[q2]; s2.inv = ip.rows; site = s2; }
     var sum = function (xs) { return xs.reduce(function (a, x) { return a + x.a; }, 0); };
     var invSum = sum(site.inv), incSum = sum(site.inc), expSum = sum(site.exp), unpaid = invSum - incSum;
-    out += '<div class="card grid-sum">' +
+    if (!sel.isNew && !sel.fsGroup) {
+      var uc = function (l, v, col, bg) { return '<div' + (bg ? ' style="background:' + bg + '"' : '') + '><span class="lbl">' + l + '</span><span class="num" style="font-size:15px;font-weight:700' + (col ? ';color:' + col : '') + '">' + v + '</span></div>'; };
+      out += '<div class="card erp2"><div class="r5">' + uc('총 계약금액', fmt(sel.contractAmount)) + uc('추가공사', fmt(sel.extraWork)) + uc('수금', fmt(sel.collected)) +
+        uc('잔금', fmt(sel.balance), sel.balance > 0 ? 'var(--red)' : '') + '<div><span class="lbl">회수 기간</span><span style="font-size:13.5px;font-weight:600">' + h(sel.collectPeriod || '—') + '</span></div></div>' +
+        '<div class="r3">' + uc('계산서 발행금액', fmt(invSum)) + uc('수금액', fmt(incSum), 'var(--blue)') +
+        uc('미수금', fmt(unpaid), unpaid > 0 ? 'var(--red)' : unpaid < 0 ? 'var(--amber)' : 'var(--ink)', unpaid > 0 ? '#FFF1F2' : unpaid < 0 ? '#FFFBEB' : '') + '</div></div>';
+    } else out += '<div class="card grid-sum">' +
       '<div><span class="lbl">계산서 발행금액</span><span class="num big">' + fmt(invSum) + '</span></div>' +
       '<div><span class="lbl">수금액</span><span class="num big" style="color:var(--blue)">' + fmt(incSum) + '</span></div>' +
       '<div style="background:' + (unpaid > 0 ? '#FFF1F2' : unpaid < 0 ? '#FFFBEB' : '#FFF') + '"><span class="lbl">미수금</span><span class="num big" style="color:' + (unpaid > 0 ? 'var(--red)' : unpaid < 0 ? 'var(--amber)' : 'var(--ink)') + '">' + fmt(unpaid) + '</span></div></div>';
@@ -498,7 +541,7 @@ body.embed main{padding:20px 24px 32px}
     var invSrcTxt = (ip.src === 'erp' ? '계산서: ERP 채권정보' : ip.src === 'mix' ? '계산서: ERP 채권정보 + 시트' : '계산서: 자금현황 시트 (ERP 내역 없음)') + (ip.exN ? ' · 추가공사 ' + ip.exN + '건 포함' : '');
 
     S.leCtx = site;
-    var g1 = 'grid-template-columns:96px 112px 96px 112px 90px minmax(0,1fr) 32px';
+    var g1 = 'grid-template-columns:80px 92px 80px 92px 64px minmax(0,1fr) 28px';
     var n = Math.max(site.inv.length, site.inc.length), rows = '';
     for (var i = 0; i < n; i++) {
       var v = site.inv[i], c = site.inc[i];
@@ -522,12 +565,12 @@ body.embed main{padding:20px 24px 32px}
     var pnl = '<section class="card sec"><div style="display:flex;justify-content:space-between;gap:12px"><h2>최종 손익현황 <span style="font-weight:500;color:var(--sub);font-size:14px">(원가·순이익)</span></h2><span class="lbl">' + h(site.name) + '</span></div>' +
       '<div><div class="head" style="grid-template-columns:minmax(0,1fr) 160px 90px"><span class="th">구분</span><span class="th r">금액</span><span class="th r">비율</span></div>' +
       line(revLbl, fmt(rev), '', 'head') + line('발전용량(kW)', site.cap ? site.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) + ' kW' : '—', '', 'head') +
-      COST_CATS.map(function (c) { var v = cs.sum[c.k]; return line(h(c.k) + (cs.cnt[c.k] ? ' <span class="muted num" style="font-weight:400">' + cs.cnt[c.k] + '건</span>' : ''), fmt(v), pct(v)); }).join('') +
+      COST_CATS.filter(function (c) { return cs.sum[c.k] || cs.cnt[c.k]; }).map(function (c) { var v = cs.sum[c.k]; return line(h(c.k) + (cs.cnt[c.k] ? ' <span class="muted num" style="font-weight:400">' + cs.cnt[c.k] + '건</span>' : ''), fmt(v), pct(v)); }).join('') +
       line('원가 합계', fmt(costs), pct(costs), 'head') + line('영업이익', fmt(profit), pct(profit), 'profit') + '</div>' +
       costCheck(cs, site.exp, expSum) +
-      '<span class="muted" style="font-size:12px;line-height:1.6">원가는 오른쪽 \'기자재 및 지출 내역\'의 비고·거래처 단어로 나눠 더한 값이에요. 각 줄의 분류는 지출 내역의 작은 표시로 확인할 수 있어요.</span></section>';
+      '</section>';
 
-    var g3 = 'grid-template-columns:96px 112px 120px minmax(0,1fr) 32px';
+    var g3 = 'grid-template-columns:80px 92px 104px minmax(0,1fr) 28px';
     var expRow = function (e, i, showCat) { var st = payStage(e.m); return '<div class="row" style="' + g3 + '"><span class="num">' + e.d + subLbl(e) + '</span><span class="num r" style="font-weight:600">' + fmt(e.a) + '</span><span>' + h(e.v) + '</span><span style="color:var(--sub2);display:flex;flex-wrap:wrap;gap:6px;align-items:center">' + (!showCat && st ? '<span class="chip" style="font-size:11px;padding:1px 6px;background:#EEF2F6;color:#4A5668">' + st + '</span>' : '') + '<span>' + h(e.m) + '</span>' + (showCat ? '<span class="chip" style="font-size:11px;padding:1px 8px;' + COST_COL[costCat(e)] + '">' + h(costCat(e)) + '</span>' : '') + '</span>' + leBtn('exp', i) + '</div>'; };
     var byCat = S.expView !== 'date';
     var viewBtns = '<div style="display:flex;gap:6px">' + [['cat', '목록별'], ['date', '일자별']].map(function (x) { return '<button class="tab' + ((x[0] === 'cat') === byCat ? ' on' : '') + '" data-expview="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
@@ -545,11 +588,11 @@ body.embed main{padding:20px 24px 32px}
             return '<span class="chip" style="font-size:11px;padding:2px 8px;' + (ok ? 'background:#DCFCE7;color:#166534' : 'background:#FEF3C7;color:#92400E') + '">' + (ok ? '✓ ' : '! ') + h(st ? (it.n ? it.n + ' ' : '') + st : it.n || c) + '</span>'; }).join('');
         }).join('');
         return '<div style="border:1px solid var(--line);border-radius:12px;overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#F8FAFC"><span style="display:flex;gap:8px;align-items:center"><span class="chip" style="font-size:12px;' + COST_COL[c] + '">' + h(c) + '</span><span class="muted num" style="font-size:12px">' + L.length + '건</span></span><span style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + chips + '<b class="num" style="min-width:100px;text-align:right">' + fmt(sum) + '</b></span></div>' +
-          (L.length ? '<div class="scroll"><div style="min-width:510px;padding:0 4px">' + idx.map(function (i) { return expRow(site.exp[i], i, false); }).join('') + '</div></div>' : '<div style="padding:8px 12px;font-size:12px;color:#92400E;border-top:1px solid var(--line)">지급 내역 없음</div>') + '</div>';
+          (L.length ? '<div class="scroll"><div style="min-width:510px;padding:0 4px">' + idx.map(function (i) { return expRow(site.exp[i], i, false); }).join('') + '</div></div>' : '') + '</div>';
       }).join('') + '<div style="display:flex;justify-content:space-between;padding:8px 12px;font-weight:700"><span>합계</span><span class="num" style="color:var(--amber)">' + fmt(expSum) + '</span></div></div>';
     var exp = '<section class="card sec" style="flex:1 1 440px;min-width:0"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2>기자재 및 지출 내역</h2><span style="display:flex;gap:10px;align-items:center">' + viewBtns + '<span class="num muted" style="font-size:12px">' + site.exp.length + '건</span></span></div>' + body + '</section>';
 
-    return out + '<div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start"><div style="flex:1 1 560px;min-width:0;display:flex;flex-direction:column;gap:20px">' + inSec + pnl + '</div>' + exp + '</div>';
+    return out + '<div class="s3">' + pnl + inSec + exp + '</div>';
   }
 
   /* ---------- 자금현황 전용 병합 ----------
@@ -1731,7 +1774,7 @@ body.embed main{padding:20px 24px 32px}
     COST_CATS.forEach(function (c) { catSum += cs.sum[c.k]; catCnt += cs.cnt[c.k]; });
     var ok = Math.round(catSum) === Math.round(expSum) && Math.round(cs.total) === Math.round(expSum) && catCnt === list.length;
     return ok
-      ? '<div style="padding:10px 14px;border-radius:10px;background:#DCFCE7;color:#166534;font-size:13px;font-weight:600">✓ 원가 합계 ' + fmt(catSum) + '원 = 기자재 및 지출 내역 합계 ' + fmt(expSum) + '원 (' + list.length + '건 모두 분류됨)</div>'
+      ? ''
       : '<div class="err"><b>⚠ 금액이 안 맞습니다.</b> 원가 합계 ' + fmt(catSum) + '원 (' + catCnt + '건) / 지출 내역 합계 ' + fmt(expSum) + '원 (' + list.length + '건) · 차이 ' + fmt(expSum - catSum) + '원</div>';
   }
   function costSplit(list) {
@@ -1740,6 +1783,103 @@ body.embed main{padding:20px 24px 32px}
     (list || []).forEach(function (e) { var k = costCat(e); sum[k] += e.a; cnt[k]++; total += e.a; });
     return { sum: sum, cnt: cnt, total: total };
   }
+
+
+  /* ---------- 월별 결산 (사용전검사일이 속한 달 기준 · 2026-12-10) ---------- */
+  S.mo = { y: new Date().getFullYear(), m: new Date().getMonth() + 1, c: null };
+  function moVend() { try { return JSON.parse(localStorage.getItem('fs-vendors') || '{}'); } catch (e) { return {}; } }
+  function moRows() {
+    var key = [S.bonds, S.fund, S.sheets, S.matches], c = S.mo.c;
+    if (c && c.k.every(function (x, i) { return x === key[i]; })) return c.rows;
+    var rows = [];
+    inTab('전체').forEach(function (it) {
+      if (it.isNew || !it.inspectionDate) return;
+      var site = null;
+      try { site = it.fsGroup ? groupSite(it) : matchSite(it); } catch (e) {}
+      var inv = (site && site.inv) || [];
+      try { var ip = invPlan(it, site); if (ip.src !== 'sheet') inv = ip.rows; } catch (e) {}
+      var rev = (Number(it.contractAmount) || 0) + (Number(it.extraWork) || 0);
+      if (!rev) rev = inv.reduce(function (a, x) { return a + x.a; }, 0);
+      var cs = costSplit(site ? site.exp : []), s = cs.sum;
+      var cost = cs.total;
+      rows.push({
+        id: it.id, name: it.name, date: it.inspectionDate, planned: !!it.inspectionPlanned, noSite: !site,
+        cap: siteCap(it) || (site && Number(site.cap)) || 0, rev: rev,
+        eq: s['모듈, 인버터'], sub: s['하도급'] + s['구조물대'], kepco: s['한전선로비'],
+        etc: s['구조검토, 설계감리'] + s['영업비'] + s['보험료 기타비용'], cost: cost, profit: rev - cost
+      });
+    });
+    rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.name < b.name ? -1 : 1; });
+    S.mo.c = { k: key, rows: rows };
+    return rows;
+  }
+  function moSum(L) {
+    var t = { n: 0, cap: 0, rev: 0, eq: 0, sub: 0, kepco: 0, etc: 0, cost: 0, profit: 0, planned: 0 };
+    L.forEach(function (r) { t.n++; if (r.planned) t.planned++; ['cap', 'rev', 'eq', 'sub', 'kepco', 'etc', 'cost', 'profit'].forEach(function (k) { t[k] += r[k]; }); });
+    return t;
+  }
+  function pageMonthly() {
+    var out = '<header style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px"><div style="display:flex;flex-direction:column;gap:6px"><span class="muted" style="display:flex;align-items:center;gap:10px">' + (EMBED ? '<button class="tab" data-mopage="site" style="min-height:28px;padding:0 12px;font-size:12.5px">◂ 현장별 자금현황</button>' : '월별 결산') + '</span><h1 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em">월별 결산</h1></div></header>';
+    out += errBox('getBonds', 'ERP 채권관리') + errBox('getFund', '자금현황 시트');
+    if (!S.bonds || !S.fund || !S.matches) return out + '<div class="card sec muted">ERP와 시트에서 최신 내용을 불러오는 중입니다…</div>';
+    var all = moRows(), y = S.mo.y, mo = S.mo.m;
+    var years = {}; all.forEach(function (r) { years[r.date.slice(0, 4)] = 1; }); years[String(y)] = 1;
+    var yOpts = Object.keys(years).sort().reverse().map(function (v) { return '<option value="' + v + '"' + (+v === y ? ' selected' : '') + '>' + v + '년</option>'; }).join('');
+    var mOpts = ''; for (var i = 1; i <= 12; i++) mOpts += '<option value="' + i + '"' + (i === mo ? ' selected' : '') + '>' + i + '월</option>';
+    var yr = all.filter(function (r) { return +r.date.slice(0, 4) === y; });
+    var noSite = yr.filter(function (r) { return r.noSite; }).length;
+    var pc = function (p, r) { return r ? (p / r * 100).toFixed(2) + '%' : '—'; };
+    var neg = function (v) { return v < 0 ? ';color:var(--red)' : ''; };
+    var td = function (v, st) { return '<td class="num r" style="' + (st || '') + '">' + v + '</td>'; };
+    var tr = function (lbl, t, cls, st, attr) {
+      return '<tr class="' + cls + '"' + (attr || '') + ' style="' + (st || '') + '"><td>' + lbl + '</td>' + td(t.n ? fmt(t.rev) : '—') + td(t.n ? t.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) : '—') +
+        td(t.n ? fmt(t.eq) : '—') + td(t.n ? fmt(t.sub) : '—') + td(t.n ? fmt(t.kepco) : '—') + td(t.n ? fmt(t.etc) : '—') + td(t.n ? fmt(t.profit) : '—', neg(t.profit) + ';font-weight:700') + td(t.n ? pc(t.profit, t.rev) : '—', neg(t.profit)) + '</tr>';
+    };
+    var body = '', Q = [], H = [[], []], tot = [];
+    for (var m = 1; m <= 12; m++) {
+      var L = yr.filter(function (r) { return +r.date.slice(5, 7) === m; }), t = moSum(L);
+      var lbl = m + '월' + (t.n && t.planned === t.n ? ' <span style="color:var(--red);font-weight:600">예정</span>' : t.planned ? ' <span style="color:var(--red);font-weight:400;font-size:11px">예정 ' + t.planned + '건 포함</span>' : '') + (t.n ? ' <span class="muted" style="font-weight:400;font-size:11px">' + t.n + '곳</span>' : '');
+      body += tr(lbl, t, 'mo-m' + (m === mo ? ' mo-on' : ''), '', ' data-mom="' + m + '"');
+      Q.push.apply(Q, L); H[m <= 6 ? 0 : 1].push.apply(H[m <= 6 ? 0 : 1], L);
+      if (m % 3 === 0) { var qn = m / 3; body += tr(qn + '분기', moSum(Q), 'mo-sub'); Q = []; }
+      if (m === 6) body += tr('상반기', moSum(H[0]), 'mo-sub2');
+      if (m === 12) body += tr('하반기', moSum(H[1]), 'mo-sub2');
+    }
+    body += tr(y + '년 합계', moSum(yr), 'mo-tot');
+    var annual = '<section class="card sec mo"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>연간 월별 현황</h2><span class="muted" style="font-size:12px">월 기준: 사용전검사일 · 줄을 누르면 아래 발전소별 표가 바뀌어요' + (noSite ? ' · 시트 내역 없는 ' + noSite + '곳은 비용 0원' : '') + '</span></div><div class="scroll"><table class="mot" style="min-width:880px"><thead><tr><th style="width:150px">구분</th><th class="r">매출액</th><th class="r">용량(kW)</th><th class="r">기자재</th><th class="r">하도급</th><th class="r">한전시설부담금</th><th class="r">기타</th><th class="r">손익</th><th class="r" style="width:80px">손익률</th></tr></thead><tbody>' + body + '</tbody></table></div><span class="muted" style="font-size:12px">기자재=모듈·인버터 · 하도급=하도급+구조물대 · 한전시설부담금=한전선로비 · 기타=구조검토·설계감리+영업비+보험료기타</span></section>';
+
+    var ML = yr.filter(function (r) { return +r.date.slice(5, 7) === mo; }), MT = moSum(ML), vend = moVend();
+    var drows = ML.map(function (r, i) {
+      return '<tr><td class="num">' + (i + 1) + '</td><td><a href="#" data-mgo="' + h(r.id) + '" style="color:var(--blue);font-weight:600;text-decoration:none">' + h(r.name) + '</a>' + (r.noSite ? ' <span class="chip c-none" style="font-size:10.5px;padding:1px 7px">시트 없음</span>' : '') + '</td>' +
+        '<td class="num">' + dot(r.date) + (r.planned ? ' <span style="color:var(--red);font-size:11px">예정</span>' : '') + '</td>' +
+        '<td>' + (RO ? h(vend[r.id] || '') : '<input class="mov" data-mvid="' + h(r.id) + '" value="' + h(vend[r.id] || '') + '" placeholder="EN/EB…" maxlength="12">') + '</td>' +
+        td(r.cap ? r.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) : '—') + td(fmt(r.rev)) + td(fmt(r.cost)) + td(fmt(r.profit), neg(r.profit) + ';font-weight:600') + td(pc(r.profit, r.rev), neg(r.profit)) + '</tr>';
+    }).join('');
+    var detail = '<section class="card sec mo"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h2>' + mo + '월 발전소별 현황</h2><span class="muted" style="font-size:12px">발전소명을 누르면 현장별 자금현황으로 이동</span></div><div class="scroll"><table class="mot" style="min-width:820px"><thead><tr><th style="width:44px">No</th><th>발전소명</th><th style="width:120px">사용전검사일</th><th style="width:96px">담당업체</th><th class="r">용량(kW)</th><th class="r">매출액</th><th class="r">비용합계</th><th class="r">손익</th><th class="r" style="width:80px">손익률</th></tr></thead><tbody>' +
+      (drows || '<tr><td colspan="9" class="muted" style="padding:20px 8px">' + y + '년 ' + mo + '월에 사용전검사일이 있는 발전소가 없습니다.</td></tr>') +
+      (ML.length ? '<tr class="mo-tot"><td colspan="4">합계 ' + MT.n + '곳</td>' + td(MT.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 })) + td(fmt(MT.rev)) + td(fmt(MT.cost)) + td(fmt(MT.profit), neg(MT.profit) + ';font-weight:700') + td(pc(MT.profit, MT.rev), neg(MT.profit)) + '</tr>' : '') +
+      '</tbody></table></div></section>';
+
+    var ctl = '<div style="display:flex;gap:8px;flex-wrap:wrap"><label class="field"><span>연도</span><select class="sel" id="moY">' + yOpts + '</select></label><label class="field"><span>월</span><select class="sel" id="moM">' + mOpts + '</select></label></div>';
+    return out.replace('</div></header>', '</div>' + ctl.replace(/\$/g, '$$$$') + '</header>') + annual + detail;
+  }
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.id === 'moY') { S.mo.y = +t.value; render(); }
+    else if (t.id === 'moM') { S.mo.m = +t.value; render(); }
+    else if (t.dataset && t.dataset.mvid) {
+      var v = moVend(); if (t.value.trim()) v[t.dataset.mvid] = t.value.trim(); else delete v[t.dataset.mvid];
+      try { localStorage.setItem('fs-vendors', JSON.stringify(v)); } catch (x) {}
+    }
+  });
+  document.addEventListener('click', function (e) {
+    var pg = e.target.closest && e.target.closest('[data-mopage]');
+    if (pg) { S.page = pg.dataset.mopage; render(); window.scrollTo(0, 0); return; }
+    var a = e.target.closest && e.target.closest('[data-mgo]');
+    if (a) { e.preventDefault(); S.selId = a.dataset.mgo; S.tab = '전체'; S.month = ''; S.page = 'site'; render(); window.scrollTo(0, 0); return; }
+    var r = e.target.closest && e.target.closest('tr[data-mom]');
+    if (r && !(e.target.closest('input,a'))) { S.mo.m = +r.dataset.mom; var y = window.scrollY; render(); window.scrollTo(0, y); }
+  });
 
   /* ---------- 입금 · 지출 한 줄 수정 / 삭제 (원본 일자별 기록 + 입금내역 / 기자재 지급내역 같이) ---------- */
   S.le = null;
