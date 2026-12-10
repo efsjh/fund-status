@@ -18,6 +18,18 @@
     get(k) { try { return localStorage.getItem(k) || mem[k] || ''; } catch (e) { return mem[k] || ''; } },
     set(k, v) { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) {} },
   };
+  // 손익정산 완료 표시 (이 PC 브라우저에 저장) — 현장별 자금현황의 발전소 선택 목록에도 같이 표시됨
+  const LS_SET = 'hm.settled';
+  const SETTLED = {
+    all() { try { return JSON.parse(store.get(LS_SET) || '{}') || {}; } catch (e) { return {}; } },
+    has(n) { return !!this.all()[n]; },
+    set(n, on) {
+      const a = this.all(); if (on) a[n] = new Date().toISOString().slice(0, 10); else delete a[n];
+      store.set(LS_SET, JSON.stringify(a));
+      try { window.dispatchEvent(new CustomEvent('hm-settled')); } catch (e) {}
+    },
+  };
+  window.HMSettled = SETTLED;
   const HANBIRO_DOC = id => 'https://hsefarm.hanbiro.net/ngw/app/#/approval/view/refer/rdocu/?doc_id=' + id;
   const MAX_READ = 80;           // 한 번에 읽을 결의서 최대 개수
   const DATE_WINDOW = 45;        // X·빈칸 G열 줄을 같은 건으로 볼 날짜 차이(일)
@@ -153,7 +165,7 @@
         <input id="hm-key" placeholder="키">
         <div><button class="pri" id="hm-save">저장</button> <button id="hm-test">연결 확인</button> <span id="hm-test-r" style="font-size:12px"></span></div>
       </div>
-      <div id="hm-top"><input id="hm-site" list="hm-sites" placeholder="발전소명 (일자별 기록 G열 이름)"><datalist id="hm-sites"></datalist><button id="hm-pagesite" title="왼쪽 화면에서 선택한 발전소 가져오기">← 화면</button><button class="pri" id="hm-run">매칭 시작</button></div>
+      <div id="hm-top"><input id="hm-site" list="hm-sites" placeholder="발전소명 (일자별 기록 G열 이름)"><datalist id="hm-sites"></datalist><button id="hm-pagesite" title="왼쪽 화면에서 선택한 발전소 가져오기">← 화면</button><button class="pri" id="hm-run">매칭 시작</button><button id="hm-settle" title="이 발전소 손익정산 완료 표시">정산완료</button></div>
       <div id="hm-body"><div class="m" style="color:var(--hm-mut)">발전소를 고르고 [매칭 시작]을 누르세요. 한비로가 로그인된 크롬 탭이 있어야 합니다.</div></div>
       <div id="hm-foot"><span id="hm-cnt">선택 0건</span><button class="pri" id="hm-apply" disabled>선택한 것 반영</button></div>`;
     document.body.appendChild(p);
@@ -177,6 +189,20 @@
       try { await ext({ action: 'ping' }, 10000); r.textContent += ' / 확장 ✔'; } catch (e) { r.textContent += ' / 확장 ✖ ' + e.message; }
     };
     $('#hm-run').onclick = () => runMatch($('#hm-site').value.trim());
+    const syncSettle = () => {
+      const b = $('#hm-settle'); if (!b) return;
+      const n = $('#hm-site').value.trim(), on = !!n && SETTLED.has(n);
+      b.textContent = on ? '✓ 정산완료' : '정산완료'; b.classList.toggle('hm-settled', on);
+      b.title = on ? SETTLED.all()[n] + ' 완료 — 누르면 취소' : '이 발전소 손익정산 완료 표시';
+    };
+    $('#hm-settle').onclick = () => {
+      const n = $('#hm-site').value.trim(); if (!n) return;
+      if (SETTLED.has(n)) { if (!confirm(n + ' 정산완료를 취소할까요?')) return; SETTLED.set(n, false); }
+      else SETTLED.set(n, true);
+      syncSettle();
+    };
+    $('#hm-site').addEventListener('input', syncSettle); $('#hm-site').addEventListener('change', syncSettle);
+    setInterval(syncSettle, 1000); syncSettle();
     $('#hm-site').addEventListener('keydown', e => { if (e.key === 'Enter') runMatch($('#hm-site').value.trim()); });
     $('#hm-apply').onclick = applySelected;
     if (!store.get(LS_URL) || !store.get(LS_KEY)) $('#hm-set').style.display = 'grid';
@@ -714,10 +740,134 @@
     } catch (e) { alert('반영 실패: ' + e.message); $('#hm-apply').disabled = false; }
   }
 
+  /* ===================== 일자별 기록 '분할' 나누기 (2026-12-10) =====================
+     일자별 기록 G열이 주황색(분할)인 줄 → 한비로 결의서를 찾아 발전소·금액별로 나눔.
+     index.html 의 일자별 기록 화면에서 window.HMSplit 을 불러 씀 */
+  const SPL = { rows: null, sites: [], alias: [], sorted: [] };
+  const splNz = x => String(x || '').replace(/\s+/g, '');
+  const splAmts = seg => (seg.match(/\d{1,3}(?:,\d{3})+/g) || []).map(money).filter(n => n >= 1000);
+  function splFindAll(text, name) {
+    const re = new RegExp('(^|[^가-힣])' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=[^가-힣]|태양광|발전소|호|$)', 'g'), out = []; let m;
+    while ((m = re.exec(text))) { out.push(m.index + m[1].length); re.lastIndex = m.index + m[0].length; }
+    return out;
+  }
+  function splFromBody(body, total) {
+    const names = [];
+    SPL.sites.forEach(s => { if (s.length >= 2) names.push([s, s]); });
+    SPL.alias.forEach(a => { if (a.alias && a.alias.length >= 2) names.push([a.alias, a.site]); });
+    const occ = [];
+    names.forEach(([n, site]) => splFindAll(body, n).forEach(i => occ.push({ site, idx: i, len: n.length })));
+    occ.sort((a, b) => a.idx - b.idx || b.len - a.len);
+    const occ2 = occ.filter((o, i) => !occ.some((x, j) => j !== i && x.idx <= o.idx && x.idx + x.len >= o.idx + o.len && x.len > o.len));
+    const stops = []; let mm; const reStop = /합\s?계|합계금액|첨부서류|비\s?고/g;
+    while ((mm = reStop.exec(body))) stops.push(mm.index);
+    const shares = {}, order = [];
+    occ2.forEach((o, i) => {
+      if (shares[o.site]) return;
+      let end = Math.min(body.length, o.idx + 220);
+      for (let j = i + 1; j < occ2.length; j++) if (occ2[j].idx > o.idx && occ2[j].site !== o.site) { end = Math.min(end, occ2[j].idx); break; }
+      stops.forEach(sp => { if (sp > o.idx && sp < end) end = sp; });
+      const am = splAmts(body.slice(o.idx + o.len, end)).filter(a => !total || a < total);
+      for (let k = 0; k + 1 < am.length; k++) if (Math.abs(am[k + 1] - Math.round(am[k] * 1.1)) <= 10) { shares[o.site] = am[k + 1]; order.push(o.site); return; }
+      if (am.length === 1) { shares[o.site] = am[0]; order.push(o.site); }
+    });
+    occ2.forEach(o => { if (!order.includes(o.site) && !(o.site in shares)) { shares[o.site] = 0; order.push(o.site); } });
+    return order.map(site => ({ site, amount: shares[site] || 0, ok: true }));
+  }
+  function splSiteInLabel(label) {
+    const L = splNz(label);
+    for (const a of SPL.alias) if (a.alias && a.alias.length >= 2 && L.includes(splNz(a.alias))) return { site: a.site, ok: true };
+    for (const n of SPL.sorted) if (L.includes(splNz(n))) return { site: n, ok: true };
+    let t = (label.match(/\(([^()]*(?:\([^()]*\))?[^()]*)\)/) || [])[1] || label;
+    t = t.replace(/\(KDN\)|KDN/gi, ' ').replace(/구조검토|진행|설치비|모니터링|사용전검사|수수료|대금|지급/g, ' ').replace(/(^|\s)(식|\d+)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    const w = t.split(' '); if (w.length > 1 && /^[가-힣]{2}$/.test(w[0])) w.shift();
+    return { site: w.join(' ').trim(), ok: false };
+  }
+  function splFromLines(body, total) {
+    const out = [];
+    body.split('\n').forEach(line => {
+      if (/지급요청|지출요청|지출결의액|합\s?계|총\s?계약|기지급|잔액|요약|총금액|지출희망/.test(line)) return;
+      const clean = line.replace(/\d{2,6}-\d{2,6}-\d{2,}[\d-]*/g, ' ');
+      const am = (clean.match(/\d{1,3}(?:,\d{3})+/g) || []).map(money).filter(n => n >= 1000 && n < total);
+      if (!am.length) return;
+      let v = am[am.length - 1];
+      for (let k = 0; k + 1 < am.length; k++) if (Math.abs(am[k + 1] - Math.round(am[k] * 1.1)) <= 10) v = am[k + 1];
+      const label = clean.replace(/\d{1,3}(?:,\d{3})+/g, ' ').replace(/[가-힣]+은행|농협|신협|새마을금고|수협/g, ' ').replace(/\s+/g, ' ').trim();
+      const st = splSiteInLabel(label);
+      const same = out.find(o => o.site === st.site && st.ok);
+      if (same) same.amount += v; else out.push({ site: st.site, ok: st.ok, amount: v });
+    });
+    return out;
+  }
+  function splEven(total, parts) { const n = parts.length, each = Math.floor(total / n); parts.forEach((p, i) => { p.amount = i === n - 1 ? total - each * (n - 1) : each; }); }
+  const splDay = (a, b) => (a && b) ? Math.abs((new Date(a) - new Date(b)) / 864e5) : 999;
+  window.HMSplit = {
+    // 시트에서 주황색(분할) 줄 읽기 → [{row,date,amount,vendor,memo,site}]
+    async load() {
+      const d = await gs('orangeRows');
+      SPL.sites = d.sites || []; SPL.alias = d.aliases || [];
+      SPL.sorted = SPL.sites.filter(x => x.length >= 2).sort((a, b) => b.length - a.length);
+      SPL.rows = d.rows || [];
+      return SPL.rows;
+    },
+    // 한비로에서 그 줄의 결의서를 찾아 발전소·금액 나누기 → { doc, parts, even }  (못 찾으면 doc:null)
+    async find(r, progress) {
+      if (!SPL.rows) await this.load();
+      const say = progress || (() => {});
+      const words = [];
+      const v = String(r.vendor || '').replace(/\(주\)|㈜|주식회사/g, '').trim(); if (v) words.push(v.split(/\s+/)[0]);
+      String(r.memo || '').split(/[\s,·_]+/).filter(w => w.length >= 2 && !/^\d/.test(w) && w !== '분할').slice(0, 2).forEach(w => { if (!words.includes(w)) words.push(w); });
+      const want = won(r.amount);
+      let hit = null;
+      for (const w of words) {
+        say('한비로에서 "' + w + '" 검색 중…');
+        const sr = await ext({ action: 'search', keyword: w, maxPages: 2 });
+        const L = (sr.docs || []).filter(x => x.id).sort((a, b) => splDay(yymmdd(a.completed || a.drafted), r.date) - splDay(yymmdd(b.completed || b.drafted), r.date)).slice(0, 8);
+        if (!L.length) continue;
+        say('결의서 ' + L.length + '건 읽는 중…');
+        const docs = await ext({ action: 'readDocs', ids: L.map(x => x.id) }, 600000);
+        for (let i = 0; i < docs.length; i++) {
+          const dd = docs[i]; if (!dd || dd.error || !dd.body) continue;
+          if (dd.body.includes(want)) { hit = { id: L[i].id, title: dd.title || L[i].title, body: dd.body, url: HANBIRO_DOC(L[i].id) }; break; }
+        }
+        if (hit) break;
+      }
+      if (!hit) return { doc: null, parts: [{ site: '', amount: 0, ok: false }, { site: '', amount: 0, ok: false }], even: false };
+      let parts = splFromLines(hit.body, r.amount), even = false;
+      if (!(parts.length >= 2 && parts.reduce((a, p) => a + p.amount, 0) === r.amount)) {
+        parts = splFromBody(hit.body, r.amount);
+        if (parts.length >= 2 && parts.every(p => p.amount) && parts.reduce((a, p) => a + p.amount, 0) !== r.amount) parts.forEach(p => { p.amount = 0; });
+        if (parts.length >= 2 && parts.some(p => !p.amount)) { splEven(r.amount, parts); even = true; }
+      }
+      if (parts.length < 2) parts = [{ site: '', amount: 0, ok: false }, { site: '', amount: 0, ok: false }];
+      parts.forEach(p => { p.ok = SPL.sites.includes(p.site); });
+      return { doc: { id: hit.id, title: hit.title, url: hit.url }, parts, even };
+    },
+    // 시트에 반영: 그 줄을 발전소별로 나눠 넣고 주황색 지움
+    async apply(r, parts) {
+      let t = ' ' + String(r.memo || '') + ' ';
+      parts.forEach(p => { if (p.site) t = t.split(p.site).join(' '); });
+      const base = t.replace(/[,·]/g, ' ').replace(/\s+/g, ' ').trim();
+      const res = await gs('apply', { user: 'fund-status', changes: [{ type: 'split', row: r.row, expect: { amount: r.amount }, clearBg: true,
+        parts: parts.map(p => ({ site: p.site, amount: p.amount, memo: (p.site + ' ' + base).trim() })) }] });
+      const x = (res.results || [])[0] || {};
+      if (!x.ok) throw new Error(x.msg || '입력 실패');
+      SPL.rows = (SPL.rows || []).filter(o => o !== r).map(o => o.row > r.row ? Object.assign({}, o, { row: o.row + parts.length - 1 }) : o);
+      return x;
+    },
+    even: splEven,
+    siteNames() { return SPL.sites.slice(); },
+    configured() { return !!(store.get(LS_URL) && store.get(LS_KEY)); },
+    extReady() { return !!document.documentElement.getAttribute('data-hsef-ext'); },
+  };
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
   window.HanbiroMatch = { open, run: runMatch, _test: { parseDoc, sitesIn, match, setData(s, a) { SITES = s; ALIASES = a; } } };
 })();
 
+
+/* 정산완료 버튼 */
+(function(){var c=document.createElement('style');c.textContent='#hm-settle.hm-settled{background:#e6f4ea;border-color:#2e7d32;color:#2e7d32;font-weight:600}';document.head.appendChild(c);})();
 
 /* 한비로 지결서 매칭 — 탭 필터 + 지급확인 한 줄 요약
    index.html 에서 hanbiro-match.js 바로 아래에 이 파일을 추가해서 사용 */
