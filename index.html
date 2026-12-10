@@ -217,7 +217,10 @@ body.embed main{padding:20px 24px 32px}
 .mot tr.mo-sub{background:#F4F6F8;color:var(--sub2);font-weight:600}
 .mot tr.mo-sub2{background:#EEF2F6;font-weight:600}
 .mot tr.mo-tot{background:#FAEEDA;font-weight:700}
-.mov{width:80px;border:1px solid #D5DCE6;border-radius:6px;padding:3px 6px;font-size:12.5px}
+.mov{width:130px;border:1px solid transparent;background:transparent;border-radius:6px;padding:3px 0;font-size:13px;font-family:inherit;color:inherit}
+.mov::placeholder{color:#B5BDC9}
+.mov:hover{border-color:#D5DCE6;padding:3px 6px}
+.mov:focus{border-color:#12A3A8;background:#FFF;padding:3px 6px;outline:none}
 .mo{gap:10px}
 </style>
 </head>
@@ -1791,8 +1794,28 @@ body.embed main{padding:20px 24px 32px}
   /* ---------- 월별 결산 (사용전검사일이 속한 달 기준 · 2026-12-10) ---------- */
   S.mo = { y: new Date().getFullYear(), m: new Date().getMonth() + 1, c: null };
   function moVend() { try { return JSON.parse(localStorage.getItem('fs-vendors') || '{}'); } catch (e) { return {}; } }
+  // 담당업체 = ERP 현장관리(#sites)의 '공사업체' — 응답 필드 이름을 몰라 이름이 공사/시공/업체 비슷한 칸 중 값이 가장 많이 든 칸을 씀
+  function moVKey() {
+    var L = (S.sites && S.sites.items) || [];
+    if (S.mo.vk && S.mo.vk.src === L) return S.mo.vk.k;
+    var cnt = {};
+    L.forEach(function (x) { Object.keys(x).forEach(function (k) {
+      if (/(const|contractor|builder|worker|vendor|company|corp|partner|공사|시공|업체)/i.test(k) && !/(amount|date|kw|qty|price|maker)/i.test(k) && typeof x[k] === 'string' && x[k].trim()) cnt[k] = (cnt[k] || 0) + 1;
+    }); });
+    var best = '', bn = 0; Object.keys(cnt).forEach(function (k) { if (cnt[k] > bn) { best = k; bn = cnt[k]; } });
+    S.mo.vk = { src: L, k: best };
+    try { if (best) console.log('[월별결산] 공사업체 필드:', best, bn + '곳'); } catch (e) {}
+    return best;
+  }
+  function moVendOf(it) {
+    var k = moVKey(), L = (S.sites && S.sites.items) || [];
+    if (!k) return '';
+    var names = [it.name].concat(it.mergedMembers || [], (it.members || []).map(function (m) { return m.name; })), out = [];
+    names.forEach(function (n) { var nk = norm(n); L.forEach(function (x) { if (norm(x.name) === nk) { var v = String(x[k] || '').trim(); if (v && out.indexOf(v) < 0) out.push(v); } }); });
+    return out.join(', ');
+  }
   function moRows() {
-    var key = [S.bonds, S.fund, S.sheets, S.matches], c = S.mo.c;
+    var key = [S.bonds, S.fund, S.sheets, S.matches, S.sites], c = S.mo.c;
     if (c && c.k.every(function (x, i) { return x === key[i]; })) return c.rows;
     var rows = [];
     inTab('전체').forEach(function (it) {
@@ -1806,7 +1829,7 @@ body.embed main{padding:20px 24px 32px}
       var cs = costSplit(site ? site.exp : []), s = cs.sum;
       var cost = cs.total;
       rows.push({
-        id: it.id, name: it.name, date: it.inspectionDate, planned: !!it.inspectionPlanned, noSite: !site,
+        id: it.id, name: it.name, vendor: moVendOf(it), branch: it.branch || (site && site.branch) || '', date: it.inspectionDate, planned: !!it.inspectionPlanned, noSite: !site,
         cap: siteCap(it) || (site && Number(site.cap)) || 0, rev: rev,
         eq: s['모듈, 인버터'], sub: s['하도급'] + s['구조물대'], kepco: s['한전선로비'],
         etc: s['구조검토, 설계감리'] + s['영업비'] + s['보험료 기타비용'], cost: cost, profit: rev - cost
@@ -1849,18 +1872,19 @@ body.embed main{padding:20px 24px 32px}
       if (m === 12) body += tr('하반기', moSum(H[1]), 'mo-sub2');
     }
     body += tr(y + '년 합계', moSum(yr), 'mo-tot');
-    var annual = '<section class="card sec mo"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><h2>연간 월별 현황</h2><span class="muted" style="font-size:12px">월 기준: 사용전검사일 · 줄을 누르면 아래 발전소별 표가 바뀌어요' + (noSite ? ' · 시트 내역 없는 ' + noSite + '곳은 비용 0원' : '') + '</span></div><div class="scroll"><table class="mot" style="min-width:880px"><thead><tr><th style="width:150px">구분</th><th class="r">매출액</th><th class="r">용량(kW)</th><th class="r">기자재</th><th class="r">하도급</th><th class="r">한전시설부담금</th><th class="r">기타</th><th class="r">손익</th><th class="r" style="width:80px">손익률</th></tr></thead><tbody>' + body + '</tbody></table></div><span class="muted" style="font-size:12px">기자재=모듈·인버터 · 하도급=하도급+구조물대 · 한전시설부담금=한전선로비 · 기타=구조검토·설계감리+영업비+보험료기타</span></section>';
+    var fold = !!S.mo.fold;
+    var annual = '<section class="card sec mo"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h2 style="display:flex;align-items:center;gap:8px"><button class="mo-fold" data-mofold="1" aria-expanded="' + !fold + '" title="' + (fold ? '펼치기' : '접기') + '" style="width:26px;height:26px;border:1px solid #C9D2DE;border-radius:7px;background:#FFF;cursor:pointer;font-size:12px;color:var(--sub2)">' + (fold ? '▸' : '▾') + '</button>연간 월별 현황' + (fold ? ' <span class="muted" style="font-weight:400;font-size:12px">' + y + '년 합계 ' + fmt(moSum(yr).rev) + ' · 손익 ' + fmt(moSum(yr).profit) + '</span>' : '') + '</h2>' + (fold ? '' : '<span class="muted" style="font-size:12px">월 기준: 사용전검사일 · 줄을 누르면 아래 발전소별 표가 바뀌어요' + (noSite ? ' · 시트 내역 없는 ' + noSite + '곳은 비용 0원' : '') + '</span>') + '</div>' + (fold ? '' : '<div class="scroll"><table class="mot" style="min-width:880px"><thead><tr><th style="width:150px">구분</th><th class="r">매출액</th><th class="r">용량(kW)</th><th class="r">기자재</th><th class="r">하도급</th><th class="r">한전시설부담금</th><th class="r">기타</th><th class="r">손익</th><th class="r" style="width:80px">손익률</th></tr></thead><tbody>' + body + '</tbody></table></div><span class="muted" style="font-size:12px">기자재=모듈·인버터 · 하도급=하도급+구조물대 · 한전시설부담금=한전선로비 · 기타=구조검토·설계감리+영업비+보험료기타</span>') + '</section>';
 
     var ML = yr.filter(function (r) { return +r.date.slice(5, 7) === mo; }), MT = moSum(ML), vend = moVend();
     var drows = ML.map(function (r, i) {
       return '<tr><td class="num">' + (i + 1) + '</td><td><a href="#" data-mgo="' + h(r.id) + '" style="color:var(--blue);font-weight:600;text-decoration:none">' + h(r.name) + '</a>' + (r.noSite ? ' <span class="chip c-none" style="font-size:10.5px;padding:1px 7px">시트 없음</span>' : '') + '</td>' +
         '<td class="num">' + dot(r.date) + (r.planned ? ' <span style="color:var(--red);font-size:11px">예정</span>' : '') + '</td>' +
-        '<td>' + (RO ? h(vend[r.id] || '') : '<input class="mov" data-mvid="' + h(r.id) + '" value="' + h(vend[r.id] || '') + '" placeholder="EN/EB…" maxlength="12">') + '</td>' +
+        '<td>' + h(r.branch) + '</td><td>' + (r.vendor ? h(r.vendor) : RO ? h(vend[r.id] || '') : '<input class="mov" data-mvid="' + h(r.id) + '" value="' + h(vend[r.id] || '') + '" placeholder="담당업체" maxlength="20">') + '</td>' +
         td(r.cap ? r.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) : '—') + td(fmt(r.rev)) + td(fmt(r.cost)) + td(fmt(r.profit), neg(r.profit) + ';font-weight:600') + td(pc(r.profit, r.rev), neg(r.profit)) + '</tr>';
     }).join('');
-    var detail = '<section class="card sec mo"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h2>' + mo + '월 발전소별 현황</h2><span class="muted" style="font-size:12px">발전소명을 누르면 현장별 자금현황으로 이동</span></div><div class="scroll"><table class="mot" style="min-width:820px"><thead><tr><th style="width:44px">No</th><th>발전소명</th><th style="width:120px">사용전검사일</th><th style="width:96px">담당업체</th><th class="r">용량(kW)</th><th class="r">매출액</th><th class="r">비용합계</th><th class="r">손익</th><th class="r" style="width:80px">손익률</th></tr></thead><tbody>' +
-      (drows || '<tr><td colspan="9" class="muted" style="padding:20px 8px">' + y + '년 ' + mo + '월에 사용전검사일이 있는 발전소가 없습니다.</td></tr>') +
-      (ML.length ? '<tr class="mo-tot"><td colspan="4">합계 ' + MT.n + '곳</td>' + td(MT.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 })) + td(fmt(MT.rev)) + td(fmt(MT.cost)) + td(fmt(MT.profit), neg(MT.profit) + ';font-weight:700') + td(pc(MT.profit, MT.rev), neg(MT.profit)) + '</tr>' : '') +
+    var detail = '<section class="card sec mo"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h2>' + mo + '월 발전소별 현황</h2><span class="muted" style="font-size:12px">발전소명을 누르면 현장별 자금현황으로 이동</span></div><div class="scroll"><table class="mot" style="min-width:820px"><thead><tr><th style="width:44px">No</th><th>발전소명</th><th style="width:120px">사용전검사일</th><th style="width:100px">영업지사</th><th style="width:150px">담당업체</th><th class="r">용량(kW)</th><th class="r">매출액</th><th class="r">비용합계</th><th class="r">손익</th><th class="r" style="width:80px">손익률</th></tr></thead><tbody>' +
+      (drows || '<tr><td colspan="10" class="muted" style="padding:20px 8px">' + y + '년 ' + mo + '월에 사용전검사일이 있는 발전소가 없습니다.</td></tr>') +
+      (ML.length ? '<tr class="mo-tot"><td colspan="5">합계 ' + MT.n + '곳</td>' + td(MT.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 })) + td(fmt(MT.rev)) + td(fmt(MT.cost)) + td(fmt(MT.profit), neg(MT.profit) + ';font-weight:700') + td(pc(MT.profit, MT.rev), neg(MT.profit)) + '</tr>' : '') +
       '</tbody></table></div></section>';
 
     var ctl = '<div style="display:flex;gap:8px;flex-wrap:wrap"><label class="field"><span>연도</span><select class="sel" id="moY">' + yOpts + '</select></label><label class="field"><span>월</span><select class="sel" id="moM">' + mOpts + '</select></label></div>';
@@ -1876,6 +1900,8 @@ body.embed main{padding:20px 24px 32px}
     }
   });
   document.addEventListener('click', function (e) {
+    var fb = e.target.closest && e.target.closest('[data-mofold]');
+    if (fb) { S.mo.fold = !S.mo.fold; var y0 = window.scrollY; render(); window.scrollTo(0, y0); return; }
     var pg = e.target.closest && e.target.closest('[data-mopage]');
     if (pg) { S.page = pg.dataset.mopage; render(); window.scrollTo(0, 0); return; }
     var a = e.target.closest && e.target.closest('[data-mgo]');
