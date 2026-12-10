@@ -142,7 +142,7 @@ input[type=checkbox]{accent-color:var(--nav)}
 body.embed aside{display:none}
 body.viewer .navbtn[data-page="calendar"],body.viewer .navbtn[data-page="notice"],body.viewer .navbtn[data-page="commission"]{display:none}
 body.viewer .ro-hide{display:none}
-body.ro [data-lgadd],body.ro [data-lgall],body.ro [data-lgck],body.ro [data-lgbulk],body.ro #hm-btn,body.ro #hanbiroMatchBtn,body.ro #hm-panel{display:none!important}
+body.ro [data-spgo],body.ro [data-sparea],body.ro [data-lgadd],body.ro [data-lgall],body.ro [data-lgck],body.ro [data-lgbulk],body.ro #hm-btn,body.ro #hanbiroMatchBtn,body.ro #hm-panel{display:none!important}
 .ro-badge{display:none}
 body.viewer .ro-badge{display:inline-block;margin:0 14px;padding:3px 8px;border-radius:999px;background:#FFF4D6;color:#6B4E00;font-size:12px;font-weight:600}
 body.embed main{padding:20px 24px 32px}
@@ -871,10 +871,81 @@ body.embed main{padding:20px 24px 32px}
 
   // 검색연도: 기본 올해 ('' = 전체 연도)
   S.lgYear = String(new Date(Date.now() + 9 * 3600000).getUTCFullYear()); S.lgFrom = ''; S.lgTo = ''; S.lgLimit = 300; S.lgSite = ''; S.lgSel = {}; S.lgNew = ''; S.lgBusy = false;
+  // 분할(묶음) 나누기 상태 — HMSplit(hanbiro-match.js)가 시트의 주황색 줄 읽기·한비로 결의서 찾기·시트 반영을 맡음
+  S.sp = { rows: null, loading: false, only: false, ed: null, err: '' };
+  function spOrange(r) {
+    if (!r || r.kind !== '지출' || !S.sp.rows) return null;
+    for (var i = 0; i < S.sp.rows.length; i++) { var o = S.sp.rows[i]; if (String(o.date || '').slice(0, 10) === r.date && Number(o.amount) === r.amt) return o; }
+    return null;
+  }
+  function spFlag(r) { return !!r && r.kind === '지출' && (String(r.site || '').trim() === '분할' || !!spOrange(r)); }
+  function spCount() { return (S.sheets && S.sheets.ledger ? S.sheets.ledger : []).filter(spFlag).length; }
+  function spLoad(force) {
+    if (!window.HMSplit || S.sp.loading || (S.sp.rows && !force) || !window.HMSplit.configured()) return;
+    S.sp.loading = true;
+    window.HMSplit.load().then(function (rows) { S.sp.rows = rows; S.sp.loading = false; S.sp.err = ''; lgRender(); })
+      .catch(function (e) { S.sp.rows = []; S.sp.loading = false; S.sp.err = (e && e.message) || String(e); lgRender(); });
+  }
+  function spSum(ed) { return ed.parts.reduce(function (a, p) { return a + (Number(p.amount) || 0); }, 0); }
+  function spPanel(r, g) {
+    var ed = S.sp.ed, o = ed.o, sum = spSum(ed), left = (o ? o.amount : r.amt) - sum, dis = ed.busy ? ' disabled' : '';
+    var okSave = !ed.busy && o && ed.parts.length >= 2 && left === 0 && ed.parts.every(function (p) { return String(p.site || '').trim() && Number(p.amount) > 0; });
+    var lines = ed.parts.map(function (p, j) {
+      return '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="box" style="flex:1 1 200px;min-height:36px;background:#FFF"><span class="sr">발전소</span><input data-spsite="' + j + '" list="spSiteList" placeholder="발전소명" value="' + h(p.site) + '" autocomplete="off"' + dis + '></label>' +
+        '<label class="box" style="flex:0 1 150px;min-height:36px;background:#FFF"><span class="sr">금액</span><input data-spamt="' + j + '" inputmode="numeric" placeholder="금액" value="' + (p.amount ? Number(p.amount).toLocaleString('ko-KR') : '') + '" style="text-align:right" autocomplete="off"' + dis + '></label>' +
+        (ed.parts.length > 2 ? '<button class="tab" data-spdel="' + j + '" style="min-height:32px"' + dis + ' aria-label="이 줄 지우기">×</button>' : '') + '</div>';
+    }).join('');
+    return '<div data-sparea="1" style="grid-column:1/-1;padding:12px 14px;margin:2px 0 8px;border:1px solid #FDBA74;border-left:4px solid #F97316;border-radius:10px;background:#FFF7ED;display:flex;flex-direction:column;gap:10px;font-size:13px">' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><b>🟧 묶음 나누기 · 원래 금액 ' + fmt(o ? o.amount : r.amt) + '</b>' +
+        '<span class="muted">' + (ed.doc ? '한비로 결의서: <a href="' + h(ed.doc.url) + '" target="_blank" rel="noopener">' + h(ed.doc.title) + '</a>' : h(ed.msg || '')) + '</span></div>' +
+      (ed.doc && ed.msg ? '<div class="muted">' + h(ed.msg) + '</div>' : '') +
+      '<datalist id="spSiteList">' + leNames().map(function (n) { return '<option value="' + h(n) + '">'; }).join('') + '</datalist>' +
+      lines +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">' +
+        '<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="tab" data-spadd="1"' + dis + '>+ 줄 추가</button><button class="tab" data-speven="1"' + dis + '>금액 똑같이 나누기</button></span>' +
+        '<span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span id="spSum" class="num" style="font-weight:600;color:' + (left === 0 ? '#15803D' : '#B45309') + '">' + spSumText(left, sum) + '</span>' +
+        '<button class="tab" data-spcancel="1"' + (ed.saving ? ' disabled' : '') + '>닫기</button><button class="tab on" id="spSave" data-spsave="1" style="background:#F97316;border-color:#F97316"' + (okSave && !ed.saving ? '' : ' disabled') + '>' + (ed.saving ? '저장 중…' : '나누기 저장') + '</button></span></div></div>';
+  }
+  function spSumText(left, sum) { return left === 0 ? '✔ 합계 맞음 (' + fmt(sum) + ')' : left > 0 ? '남은 금액 ' + fmt(left) : '⚠ ' + fmt(-left) + ' 초과'; }
+  function spRefreshSum() {
+    var ed = S.sp.ed; if (!ed) return;
+    var sum = spSum(ed), left = (ed.o ? ed.o.amount : 0) - sum, el = $('spSum'), b = $('spSave');
+    if (el) { el.textContent = spSumText(left, sum); el.style.color = left === 0 ? '#15803D' : '#B45309'; }
+    if (b) b.disabled = !(!ed.busy && !ed.saving && ed.o && ed.parts.length >= 2 && left === 0 && ed.parts.every(function (p) { return String(p.site || '').trim() && Number(p.amount) > 0; }));
+  }
+  function spOpen(rowId) {
+    var r = (S.sheets.ledger || []).filter(function (x) { return x.r === rowId; })[0]; if (!r) return;
+    if (S.sp.ed && S.sp.ed.key === rowId) { S.sp.ed = null; lgRender(); return; }
+    var o = spOrange(r), ed = S.sp.ed = { key: rowId, o: o, parts: [{ site: '', amount: 0 }, { site: '', amount: 0 }], doc: null, msg: '', busy: false, saving: false };
+    if (!o) { ed.msg = '시트에서 주황색 줄을 못 찾았어요. 위쪽 "새로 읽기" 후 다시 눌러 주세요.'; lgRender(); return; }
+    if (!window.HMSplit || !window.HMSplit.extReady()) { ed.msg = '크롬 확장 "지출확인"이 꺼져 있어서 한비로에서 못 찾아요. 직접 입력해 주세요.'; lgRender(); return; }
+    ed.busy = true; ed.msg = '한비로에서 결의서 찾는 중…'; lgRender();
+    window.HMSplit.find(o, function (m) { if (S.sp.ed === ed) { ed.msg = m; var el = document.querySelector('[data-sparea] .muted'); if (el) el.textContent = m; } })
+      .then(function (res) {
+        if (S.sp.ed !== ed) return;
+        ed.busy = false; ed.doc = res.doc; ed.parts = res.parts;
+        ed.msg = !res.doc ? '한비로에서 같은 금액의 결의서를 못 찾았어요. 직접 입력해 주세요.' : res.even ? '금액을 읽지 못해서 똑같이 나눠 뒀어요. 금액을 맞춰 주세요.' : (res.parts.some(function (p) { return !p.ok; }) ? '발전소 이름이 목록에 없는 줄이 있어요. 확인해 주세요.' : '');
+        lgRender();
+      })
+      .catch(function (e) { if (S.sp.ed !== ed) return; ed.busy = false; ed.msg = '한비로 읽기 실패: ' + ((e && e.message) || e) + ' — 직접 입력해 주세요.'; lgRender(); });
+  }
+  function spSave() {
+    var ed = S.sp.ed; if (!ed || !ed.o || ed.saving) return;
+    var parts = ed.parts.map(function (p) { return { site: String(p.site || '').trim(), amount: Number(p.amount) || 0 }; });
+    var names = leNames(), bad = parts.filter(function (p) { return names.indexOf(p.site) < 0; }).map(function (p) { return p.site; });
+    if (!window.confirm('"' + (ed.o.vendor || '') + '" ' + fmt(ed.o.amount) + ' 을(를) 아래처럼 나눕니다.\n\n' + parts.map(function (p) { return '· ' + p.site + '  ' + fmt(p.amount); }).join('\n') +
+      (bad.length ? '\n\n※ ERP에 없는 이름: ' + bad.join(', ') : '') + '\n\n원본 일자별 기록에 줄이 나뉘어 들어가고 주황색이 지워집니다. 계속할까요?')) return;
+    ed.saving = true; lgRender();
+    window.HMSplit.apply(ed.o, parts).then(function () {
+      S.sp.ed = null; S.sp.rows = null; toast(parts.length + '줄로 나눠서 일자별 기록에 넣었어요.'); lgRender();
+      call('getSheets', function (x) { S.sheets = x; resetMatchCache(); spLoad(true); });
+      call('getFund', function (x) { S.fund = x; S.fundIdx = null; S.leNames = null; });
+    }).catch(function (e) { ed.saving = false; ed.msg = '저장 실패: ' + ((e && e.message) || e); lgRender(); });
+  }
   function ledgerList() {
     var q = norm(S.query), lgF = S.lgYear ? (S.lgFrom || S.lgYear + '-01-01') : '', lgT = S.lgYear ? (S.lgTo || S.lgYear + '-12-31') : '';
     var L = S.sheets.ledger.filter(function (r) {
-      return (S.kind === '전체' || r.kind === S.kind) && (!S.lgSite || String(r.site || '').trim() === S.lgSite) &&
+      return (S.kind === '전체' || r.kind === S.kind) && (!S.lgSite || String(r.site || '').trim() === S.lgSite) && (!S.sp.only || spFlag(r)) &&
         (!lgF || r.date >= lgF) && (!lgT || r.date <= lgT) &&
         (!q || norm(r.date + r.vendor + r.memo + r.amt + (r.site || '')).indexOf(q) >= 0) &&
         (S.mf === '전체' || !S.bonds || (String(r.site || '').trim() && mstate(r.site) === ({ '미매칭': 'bad', '계약금 대기': 'wait', '매칭됨': 'ok' })[S.mf]));
@@ -885,7 +956,8 @@ body.embed main{padding:20px 24px 32px}
   function pageLedger() {
     var out = headerSub('일자별 기록') + waitSheets();
     if (!S.sheets) return out;
-    var L = ledgerList(), inS = 0, exS = 0, inN = 0, exN = 0;
+    spLoad(false);
+    var L = ledgerList(), inS = 0, exS = 0, inN = 0, exN = 0, spN = spCount();
     L.forEach(function (r) { if (r.kind === '지출') { exS += r.amt; exN++; } else { inS += r.amt; inN++; } });
     var g = 'grid-template-columns:26px 54px minmax(90px,140px) minmax(90px,150px) minmax(0,1fr) 112px 28px';
     var dayStat = {}; L.forEach(function (r) { var d = dayStat[r.date] || (dayStat[r.date] = { n: 0, i: 0, e: 0 }); d.n++; if (r.kind === '지출') d.e += r.amt; else d.i += r.amt; });
@@ -931,11 +1003,12 @@ body.embed main{padding:20px 24px 32px}
       '<div style="display:flex;flex-wrap:wrap;gap:10px">' + sumBox('전체', L.length.toLocaleString('ko-KR') + '건', null, 'var(--ink)') + sumBox('입금 합계', fmt(inS), inN, 'var(--blue)') + sumBox('지출 합계', fmt(exS), exN, 'var(--amber)') + sumBox('입금 − 지출', fmt(inS - exS), null, inS - exS < 0 ? 'var(--red)' : 'var(--ink)') + '</div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between"><div style="display:flex;gap:8px;flex-wrap:wrap">' +
       ['전체', '입금', '지출'].map(function (k) { return '<button class="tab' + (S.kind === k ? ' on' : '') + '" data-kind="' + k + '">' + k + '</button>'; }).join('') +
+      (spN || S.sp.only ? '<button class="tab' + (S.sp.only ? ' on' : '') + '" data-spfilter="1" style="' + (S.sp.only ? 'background:#F97316;border-color:#F97316' : 'border-color:#FDBA74;color:#9A3412') + '">🟧 분할 ' + spN + '건</button>' : '') +
       (S.bonds ? '<span style="width:1px;background:var(--line);margin:0 4px"></span>' + ['전체', '미매칭', '계약금 대기', '매칭됨'].map(function (k) { return '<button class="tab' + (S.mf === k ? ' on' : '') + '" data-mf="' + k + '">' + (k === '전체' ? '발전소 전체' : k) + '</button>'; }).join('') : '') + '</div>' +
       '<label class="box" style="flex:0 1 320px;padding-right:12px"><span class="sr">거래처 · 적요 검색</span><input type="search" id="ledgerQ" placeholder="발전소 · 거래처 · 적요 · 날짜 · 금액 검색" value="' + h(S.query) + '"></label></div>' +
       selBar + '<div class="scroll"><div style="min-width:700px">' +
       '<div class="head" style="' + g + '"><span><input type="checkbox" data-lgall="1"' + (allOn ? ' checked' : '') + ' aria-label="보이는 기록 모두 선택" style="width:17px;height:17px"></span><span class="th">구분</span><span class="th">발전소</span><span class="th">거래처</span><span class="th">적요</span><span class="th r">금액</span><span></span></div>' +
-      (shown.map(function (r) { var ex = r.kind === '지출', on = r.r && S.lgSel[r.r], dh = r.date !== lastD ? dayHead(lastD = r.date) : ''; return dh + '<div class="row" style="' + g + ';font-size:13px;min-height:34px' + (on ? ';background:#EBF5E4' : '') + '"><span>' + (r.r ? '<input type="checkbox" data-lgck="' + r.r + '"' + (on ? ' checked' : '') + ' aria-label="이 기록 선택" style="width:17px;height:17px">' : '') + '</span><span><span class="chip" style="' + (ex ? 'background:#FEF3C7;color:#92400E' : 'background:#DBEAFE;color:#1D4ED8') + ';border-radius:6px">' + r.kind + '</span></span><span style="min-width:0">' + siteChip(r.site, 1) + '</span><span style="font-weight:600">' + h(r.vendor) + '</span><span style="color:var(--sub2)">' + h(r.memo) + '</span><span class="num r" style="font-size:14px;font-weight:600;color:' + (ex ? 'var(--amber)' : 'var(--blue)') + '">' + (ex ? '-' : '+') + fmt(r.amt) + '</span>' + (r.r ? '<button class="le-btn" data-lgr="' + r.r + '" aria-label="이 기록 수정 · 삭제" title="수정 · 삭제">' + PEN_SVG + '</button>' : '<span></span>') + '</div>'; }).join('') || '<div class="muted" style="padding:28px 0;text-align:center">검색 결과가 없습니다.</div>') +
+      (shown.map(function (r) { var ex = r.kind === '지출', on = r.r && S.lgSel[r.r], dh = r.date !== lastD ? dayHead(lastD = r.date) : ''; return dh + '<div class="row" style="' + g + ';font-size:13px;min-height:34px' + (on ? ';background:#EBF5E4' : '') + '"><span>' + (r.r ? '<input type="checkbox" data-lgck="' + r.r + '"' + (on ? ' checked' : '') + ' aria-label="이 기록 선택" style="width:17px;height:17px">' : '') + '</span><span><span class="chip" style="' + (ex ? 'background:#FEF3C7;color:#92400E' : 'background:#DBEAFE;color:#1D4ED8') + ';border-radius:6px">' + r.kind + '</span></span><span style="min-width:0">' + (spFlag(r) ? '<span class="chip" style="background:#FED7AA;color:#9A3412;border-radius:6px">분할</span>' : siteChip(r.site, 1)) + '</span><span style="font-weight:600">' + h(r.vendor) + '</span><span style="color:var(--sub2)">' + h(r.memo) + (spFlag(r) && r.r ? ' <button class="tab" data-spgo="' + r.r + '" style="min-height:26px;padding:0 10px;font-size:12px;border-color:#FDBA74;color:#9A3412">' + (S.sp.ed && S.sp.ed.key === r.r ? '닫기' : '묶음 나누기') + '</button>' : '') + '</span><span class="num r" style="font-size:14px;font-weight:600;color:' + (ex ? 'var(--amber)' : 'var(--blue)') + '">' + (ex ? '-' : '+') + fmt(r.amt) + '</span>' + (r.r ? '<button class="le-btn" data-lgr="' + r.r + '" aria-label="이 기록 수정 · 삭제" title="수정 · 삭제">' + PEN_SVG + '</button>' : '<span></span>') + '</div>' + (S.sp.ed && r.r && S.sp.ed.key === r.r ? spPanel(r, g) : ''); }).join('') || '<div class="muted" style="padding:28px 0;text-align:center">검색 결과가 없습니다.</div>') +
       (L.length > lim ? '<div style="display:flex;justify-content:center;padding:12px"><button class="tab" data-lgmore="1">' + Math.min(300, L.length - lim) + '건 더 보기 <span class="num muted">(' + lim + ' / ' + L.length + ')</span></button></div>' : '') +
       '</div></div></section>';
   }
@@ -960,7 +1033,7 @@ body.embed main{padding:20px 24px 32px}
     for (var i = 0; i < L.length; i++) if ((L[i].units || []).some(function (u) { return u.siteId === id; })) return L[i];
     return null;
   }
-  function isNoSite(v) { var s = String(v || '').trim(); return !s || /^[xX×\-–—\/.0]+$/.test(s) || s === '해당없음'; }
+  function isNoSite(v) { var s = String(v || '').trim(); return !s || /^[xX×\-–—\/.0]+$/.test(s) || s === '해당없음' || s === '분할'; }
   function mexpand(k) {
     var m = /^(.*?[^\d,~])(\d+(?:[~,]\d+)*)호?$/.exec(k);
     if (!m || !/[~,]/.test(m[2])) return null;
@@ -1777,6 +1850,13 @@ body.embed main{padding:20px 24px 32px}
     var t = e.target.closest('button'); if (!t) return;
     if (t.dataset.led) { var p = t.dataset.led.split('|'); openLe(p[0], +p[1]); return; }
     if (t.dataset.lgr) { openLeLedger(+t.dataset.lgr); return; }
+    if (t.dataset.spgo) { spOpen(+t.dataset.spgo); return; }
+    if (t.dataset.spfilter) { S.sp.only = !S.sp.only; S.lgLimit = 300; render(); return; }
+    if (t.dataset.spcancel) { S.sp.ed = null; lgRender(); return; }
+    if (t.dataset.spadd && S.sp.ed) { S.sp.ed.parts.push({ site: '', amount: 0 }); lgRender(); return; }
+    if (t.dataset.spdel !== undefined && S.sp.ed) { S.sp.ed.parts.splice(+t.dataset.spdel, 1); lgRender(); return; }
+    if (t.dataset.speven && S.sp.ed && S.sp.ed.o) { window.HMSplit.even(S.sp.ed.o.amount, S.sp.ed.parts); lgRender(); return; }
+    if (t.dataset.spsave) { spSave(); return; }
     if (t.dataset.lgbulk === 'clear') { S.lgSel = {}; lgRender(); return; }
     if (t.dataset.lgbulk === 'save') { lgBulkSave(); return; }
     if (t.dataset.lgadd) { openLeNew(); if (S.lgSite && S.le) { S.le.f.site = S.lgSite; renderLe(); } return; }
@@ -1805,6 +1885,11 @@ body.embed main{padding:20px 24px 32px}
     else if (a === 'dodel') leSubmit(true);
   });
   document.addEventListener('input', function (e) {
+    var el = e.target, ed = S.sp && S.sp.ed;
+    if (ed && el.dataset && el.dataset.spsite !== undefined) { ed.parts[+el.dataset.spsite].site = el.value; spRefreshSum(); return; }
+    if (ed && el.dataset && el.dataset.spamt !== undefined) {
+      var v = el.value.replace(/[^\d]/g, ''); el.value = v ? Number(v).toLocaleString('ko-KR') : ''; ed.parts[+el.dataset.spamt].amount = Number(v) || 0; spRefreshSum(); return;
+    }
     if (e.target.id === 'leA') { var raw = e.target.value.trim(), neg = /^[-−]/.test(raw), v = raw.replace(/[^\d]/g, ''); e.target.value = (neg ? '-' : '') + (v ? Number(v).toLocaleString('ko-KR') : ''); }
   });
   document.addEventListener('keydown', function (e) {
