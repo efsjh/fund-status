@@ -122,6 +122,18 @@ select.sel:focus{outline:none;border-color:var(--nav);box-shadow:0 0 0 3px rgba(
 .sec{padding:18px 20px}
 .sec h2{font-size:16px;letter-spacing:-.01em}
 .row{border-bottom:1px solid var(--line2)}
+.lgd{display:flex;flex-direction:column;gap:12px}
+.lgd header h1{font-size:20px!important}
+.lgd .sec{padding:12px 14px!important;gap:10px!important}
+.lgd .tab{min-height:28px!important;padding:0 11px!important;font-size:12px!important;border-radius:6px!important}
+.lgd .box{min-height:30px!important;border-radius:6px!important}
+.lgd .box input{font-size:13px!important}
+.lgd select{min-height:30px!important;font-size:12.5px!important;border-radius:6px!important}
+.lgd .lbl,.lgd .field>span{font-size:11.5px!important}
+.lgd .chip{font-size:11px!important;padding:1px 7px!important}
+.lgd .mtoggle b{font-size:14px!important}
+.lgd .th{font-size:11.5px}
+.lgd .head{min-height:30px}
 .row:hover{background:#FAFBF9}
 .head{background:var(--surface2);border-radius:8px;border:1px solid var(--line2);color:#6F796F}
 .lg-day{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;padding:5px 10px;margin-top:6px;background:#EEF2EF;border-radius:6px;font-size:13px;color:#14301A}
@@ -971,7 +983,7 @@ body.embed main{padding:20px 24px 32px}
         '<span style="font-size:13px;opacity:.85">(으)로</span>' +
         '<button class="tab on" data-lgbulk="save" style="background:#3F9A2E;border-color:#3F9A2E"' + (S.lgBusy ? ' disabled' : '') + '>' + (S.lgBusy ? '바꾸는 중…' : '한꺼번에 변경') + '</button>' +
         '<button class="tab" data-lgbulk="clear"' + (S.lgBusy ? ' disabled' : '') + '>선택 해제</button></div>' : '';
-    var sumBox = function (l, v, n, col) { return '<div style="display:flex;flex-direction:column;gap:4px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;min-width:150px;flex:1 1 150px"><span class="lbl">' + l + '</span><span class="num" style="font-size:20px;font-weight:700;color:' + col + '">' + v + '</span>' + (n !== null ? '<span class="num muted" style="font-size:12px">' + n + '건</span>' : '') + '</div>'; };
+    var sumBox = function (l, v, n, col) { return '<div style="display:flex;flex-direction:column;gap:2px;padding:8px 12px;background:#F6F8F5;border-radius:8px;min-width:140px;flex:1 1 140px"><span class="lbl">' + l + (n !== null ? ' · ' + n + '건' : '') + '</span><span class="num" style="font-size:15px;font-weight:700;color:' + col + '">' + v + '</span></div>'; };
     // 월/일 따로 입력하는 날짜칸 (2026-11-24): 연도는 옆 드롭다운, 월 2자리 채우면 일로, ←/→ 로 칸 이동
     var dateIn = function (id, v, lbl) {
       var p = String(v || '').split('-'), dis = S.lgYear ? '' : ' disabled', seg = function (k, val, ph) { return '<input data-dp="' + k + '" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="' + ph + '" value="' + h(val || '') + '" aria-label="' + lbl + ' ' + (k === 'm' ? '월' : '일') + '"' + dis + '>'; };
@@ -994,7 +1006,7 @@ body.embed main{padding:20px 24px 32px}
     var siteBar = S.lgSite ? '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:#EBF5E4">' +
         '<span style="font-size:14px">발전소 <b>' + h(S.lgSite) + '</b> 내역만 보는 중</span>' + siteChip(S.lgSite) +
         '<button class="tab" data-lgsite="" style="min-height:32px;margin-left:auto">✕ 발전소 필터 해제</button></div>' : '';
-    return out + matchCard() + '<section class="card sec" id="ledgerSec">' + siteBar +
+    return '<div class="lgd">' + out + matchCard() + '<section class="card sec" id="ledgerSec">' + siteBar +
       '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between">' +
         '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">' + yearSel + monSel + dateIn('lgFrom', S.lgFrom, '기간 시작') + dateIn('lgTo', S.lgTo, '기간 끝') +
           '<span style="display:flex;gap:6px;flex-wrap:wrap;padding-bottom:2px">' +
@@ -1010,7 +1022,7 @@ body.embed main{padding:20px 24px 32px}
       '<div class="head" style="' + g + '"><span><input type="checkbox" data-lgall="1"' + (allOn ? ' checked' : '') + ' aria-label="보이는 기록 모두 선택" style="width:17px;height:17px"></span><span class="th">구분</span><span class="th">발전소</span><span class="th">거래처</span><span class="th">적요</span><span class="th r">금액</span><span></span></div>' +
       (shown.map(function (r) { var ex = r.kind === '지출', on = r.r && S.lgSel[r.r], dh = r.date !== lastD ? dayHead(lastD = r.date) : ''; return dh + '<div class="row" style="' + g + ';font-size:13px;min-height:34px' + (on ? ';background:#EBF5E4' : '') + '"><span>' + (r.r ? '<input type="checkbox" data-lgck="' + r.r + '"' + (on ? ' checked' : '') + ' aria-label="이 기록 선택" style="width:17px;height:17px">' : '') + '</span><span><span class="chip" style="' + (ex ? 'background:#FEF3C7;color:#92400E' : 'background:#DBEAFE;color:#1D4ED8') + ';border-radius:6px">' + r.kind + '</span></span><span style="min-width:0">' + (spFlag(r) ? '<span class="chip" style="background:#FED7AA;color:#9A3412;border-radius:6px">분할</span>' : siteChip(r.site, 1)) + '</span><span style="font-weight:600">' + h(r.vendor) + '</span><span style="color:var(--sub2)">' + h(r.memo) + (spFlag(r) && r.r ? ' <button class="tab" data-spgo="' + r.r + '" style="min-height:26px;padding:0 10px;font-size:12px;border-color:#FDBA74;color:#9A3412">' + (S.sp.ed && S.sp.ed.key === r.r ? '닫기' : '묶음 나누기') + '</button>' : '') + '</span><span class="num r" style="font-size:14px;font-weight:600;color:' + (ex ? 'var(--amber)' : 'var(--blue)') + '">' + (ex ? '-' : '+') + fmt(r.amt) + '</span>' + (r.r ? '<button class="le-btn" data-lgr="' + r.r + '" aria-label="이 기록 수정 · 삭제" title="수정 · 삭제">' + PEN_SVG + '</button>' : '<span></span>') + '</div>' + (S.sp.ed && r.r && S.sp.ed.key === r.r ? spPanel(r, g) : ''); }).join('') || '<div class="muted" style="padding:28px 0;text-align:center">검색 결과가 없습니다.</div>') +
       (L.length > lim ? '<div style="display:flex;justify-content:center;padding:12px"><button class="tab" data-lgmore="1">' + Math.min(300, L.length - lim) + '건 더 보기 <span class="num muted">(' + lim + ' / ' + L.length + ')</span></button></div>' : '') +
-      '</div></div></section>';
+      '</div></div></section></div>';
   }
 
   /* ---------- 발전소 매칭 (일자별 기록 ↔ ERP 채권관리·현장관리) ---------- */
