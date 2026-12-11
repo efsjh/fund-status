@@ -425,7 +425,15 @@ body.embed main{padding:20px 24px 32px}
     });
     return (S.newS = out);
   }
-  function allItems() { return groups().concat(items(), newSites()); }
+  var EXC = '§제외§';
+function excMap() { var M = S.matches; if (S.excK === M && S.excC) return S.excC; var o = {}; (M || []).forEach(function (m) { if (m && String(m.name || '').indexOf(EXC) === 0 && m.targets && m.targets[0]) o[String(m.name).slice(EXC.length)] = m.targets[0].name || ''; }); S.excK = M; S.excC = o; return o; }
+function excBtn(sel) { if (RO || !sel || !S.matches) return ''; return '<button class="tab" data-exc="out" data-eid="' + h(sel.id) + '" data-enm="' + h(sel.name) + '" style="min-height:30px;padding:3px 12px;font-size:13px;color:var(--red)" title="목록과 월별결산에서 숨깁니다 (ERP 원본은 그대로)">✕ 제외</button>'; }
+function excSet(id, nm, out) { return grpPost(out ? { name: EXC + id, targets: [{ src: '채권', id: id, name: nm }] } : { name: EXC + id, clear: true }).then(function () { resetMatchCache(); S.excK = null; if (out && S.selId === id) S.selId = ''; render(); excFloat(); }); }
+function excFloat() { var b = document.getElementById('excFab'), n = Object.keys(excMap()).length; if (RO || !n) { if (b) b.remove(); return; } if (!b) { b = document.createElement('button'); b.id = 'excFab'; b.setAttribute('data-exc', 'list'); b.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:50;padding:8px 14px;border:1px solid #C9D2DE;border-radius:20px;background:#fff;font-size:13px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.15)'; document.body.appendChild(b); } b.textContent = '제외한 발전소 (' + n + ')'; }
+function excClose() { var o = document.getElementById('excWrap'); if (o) o.remove(); }
+function excList() { excClose(); var x = excMap(), ids = Object.keys(x); if (!ids.length) return; var w = document.createElement('div'); w.id = 'excWrap'; w.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:100;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center'; w.innerHTML = '<div style="background:#fff;border-radius:12px;padding:18px;min-width:320px;max-width:90vw;max-height:80vh;overflow:auto"><b style="font-size:16px">제외한 발전소</b><div style="margin:6px 0 10px;font-size:12px;color:#667">ERP 원본은 그대로이고, 현장별 자금현황·월별결산에서만 숨겨져 있어요.</div>' + ids.map(function (id) { return '<div style="display:flex;gap:14px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid #eee"><span>' + h(x[id] || id) + '</span><button class="tab" data-exc="in" data-eid="' + h(id) + '" data-enm="' + h(x[id] || '') + '">복원</button></div>'; }).join('') + '<div style="text-align:right;margin-top:12px"><button class="tab" data-exc="close">닫기</button></div></div>'; document.body.appendChild(w); }
+document.addEventListener('click', function (e) { if (e.target.id === 'excWrap') { excClose(); return; } var t = e.target.closest('[data-exc]'); if (!t) return; e.preventDefault(); var a = t.dataset.exc, id = t.dataset.eid, nm = t.dataset.enm; if (a === 'list') { excList(); return; } if (a === 'close') { excClose(); return; } if (RO) return; if (a === 'out') { if (!window.confirm('"' + nm + '"을(를) 현장별 자금현황·월별결산에서 제외할까요?\nERP 원본은 그대로이고, 오른쪽 아래 "제외한 발전소"에서 복원할 수 있어요.')) return; t.disabled = true; excSet(id, nm, true).then(function () { toast('"' + nm + '" 제외했어요.'); }).catch(function (er) { t.disabled = false; window.alert('저장 실패: ' + ((er && er.message) || er)); }); } else if (a === 'in') { t.disabled = true; excSet(id, nm, false).then(function () { excList(); toast('"' + nm + '" 복원했어요.'); }).catch(function (er) { t.disabled = false; window.alert('저장 실패: ' + ((er && er.message) || er)); }); } });
+function allItems() { var x = excMap(); return groups().concat(items(), newSites()).filter(function (it) { return !x[it.id] && !(it.fsGroup && it.members.every(function (m) { return x[m.id]; })); }); }
   // 자금현황에서 병합한 발전소는 목록에서 빼고 병합 항목 하나로 보여줌
   function inTab(t) { var gi = groupOf(); return allItems().filter(function (it) { return !gi[it.id] && (t === '전체' || it.status === t || (it.tabs && it.tabs.indexOf(t) >= 0)); }); }
   function dateTxt(it) { return it.inspectionDate ? dot(it.inspectionDate) + (it.inspectionPlanned ? ' (예정)' : '') : '미정'; }
@@ -445,7 +453,7 @@ body.embed main{padding:20px 24px 32px}
   }
 
   /* ---------- 렌더 ---------- */
-  function render() {
+  function render() { try { excFloat(); } catch (e) {}
     [].forEach.call(document.querySelectorAll('.navbtn[data-page]'), function (b) { b.classList.toggle('on', b.dataset.page === S.page); });
     var info = [];
     if (S.bonds) info.push('ERP ' + (S.bonds.generatedAt || '').replace('T', ' ').slice(0, 16));
@@ -723,7 +731,8 @@ body.embed main{padding:20px 24px 32px}
       }).join('') + '</div>';
   }
   // 발전소 이름 아래 줄: 병합 보기/수정 버튼
-  function groupBar(sel) {
+  function groupBar(sel) { return groupBar0(sel) + excBtn(sel); }
+  function groupBar0(sel) {
     if (!sel || sel.isNew || !S.bonds) return '';
     var btn = 'style="min-height:30px;padding:3px 12px;font-size:13px"';
     if (sel.fsGroup) return '<span style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="muted" style="font-size:12px">개별 보기</span>' +
@@ -1877,7 +1886,7 @@ body.embed main{padding:20px 24px 32px}
 
     var ML = yr.filter(function (r) { return +r.date.slice(5, 7) === mo; }), MT = moSum(ML), vend = moVend();
     var drows = ML.map(function (r, i) {
-      return '<tr><td class="num">' + (i + 1) + '</td><td><a href="#" data-mgo="' + h(r.id) + '" style="color:var(--blue);font-weight:600;text-decoration:none">' + h(r.name) + '</a>' + (r.noSite ? ' <span class="chip c-none" style="font-size:10.5px;padding:1px 7px">시트 없음</span>' : '') + '</td>' +
+      return '<tr><td class="num">' + (i + 1) + '</td><td><a href="#" data-mgo="' + h(r.id) + '" style="color:var(--blue);font-weight:600;text-decoration:none">' + h(r.name) + '</a>' + (RO ? '' : ' <button class="tab" data-exc="out" data-eid="' + h(r.id) + '" data-enm="' + h(r.name) + '" title="제외" style="min-height:22px;padding:0 7px;font-size:11px;color:var(--red)">✕</button>') + (r.noSite ? ' <span class="chip c-none" style="font-size:10.5px;padding:1px 7px">시트 없음</span>' : '') + '</td>' +
         '<td class="num">' + dot(r.date) + (r.planned ? ' <span style="color:var(--red);font-size:11px">예정</span>' : '') + '</td>' +
         '<td>' + h(r.branch) + '</td><td>' + (r.vendor ? h(r.vendor) : RO ? h(vend[r.id] || '') : '<input class="mov" data-mvid="' + h(r.id) + '" value="' + h(vend[r.id] || '') + '" placeholder="담당업체" maxlength="20">') + '</td>' +
         td(r.cap ? r.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) : '—') + td(fmt(r.rev)) + td(fmt(r.cost)) + td(fmt(r.profit), neg(r.profit) + ';font-weight:600') + td(pc(r.profit, r.rev), neg(r.profit)) + '</tr>';
