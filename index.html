@@ -3145,6 +3145,7 @@ function allItems() { var x = excMap(); return groups().concat(items(), newSites
   function lgGet() { try { return JSON.parse(localStorage.getItem('fs-notice-log') || '[]'); } catch (e) { return []; } }
   function lgSet(a) { try { localStorage.setItem('fs-notice-log', JSON.stringify(a)); } catch (e) {} }
   function nextDocNo(date) { var ymd = String(date || isoToday()).replace(/-/g, ''); var n = lgGet().filter(function (r) { return r.kind === '미납공문' && String(r.docNo || '').indexOf(ymd + '-') === 0; }).length + 1; return ymd + '-' + ('0' + n).slice(-2); }
+  function siteOwner(name) { var L = (S.sites && S.sites.items) || []; if (S.soK !== L) { S.soK = L; S.soM = {}; L.forEach(function (x) { var k = norm(x.name); if (k && x.owner && !S.soM[k]) S.soM[k] = x.owner; }); } return S.soM[norm(name)] || ''; }
   function nfErp(name) { var k = norm(name), r = null; items().forEach(function (it) { if (!r && norm(it.name) === k) r = it; }); return r; }
   function nfAmt(n) { var e = nfErp(n.site); return e ? (Number(e.balance) || 0) : (Number(n.amt) || 0); }
   function nfSources() {
@@ -3153,14 +3154,14 @@ function allItems() { var x = excMap(); return groups().concat(items(), newSites
       if (!n.site) return; seen[norm(n.site)] = 1;
       var e = nfErp(n.site), amt = e ? (Number(e.balance) || 0) : n.amt;
       out.push({ name: n.site, sub: '미납공문 대상 · ' + (e ? 'ERP 잔금 ' : '미납 ') + fmt(amt) + '원' + (n.due ? ' · 기한 ' + dot(toIso(n.due) || n.due) : ''),
-        fill: { site: n.site, owner: n.owner || (e && e.owner) || '', idate: toIso(n.insp), ddate: toIso(n.due) || monthEnd(toIso(n.insp)), due: won(amt) } });
+        fill: { site: n.site, owner: n.owner || (e && e.owner) || siteOwner(n.site), idate: toIso(n.insp), ddate: toIso(n.due) || monthEnd(toIso(n.insp)), due: won(amt) } });
     });
     items().forEach(function (it) {
       var bal = Number(it.balance) || 0; if (bal <= 0 || seen[norm(it.name)]) return; seen[norm(it.name)] = 1;
       var idate = it.inspectionPlanned ? '' : (it.inspectionDate || '');
       var paid = Number(it.paid) || 0, total = Number(it.amount || it.total) || (paid ? paid + bal : 0);
       out.push({ name: it.name, sub: 'ERP 잔금 ' + fmt(bal) + '원',
-        fill: { site: it.name, owner: it.owner || '', addr: it.address || '', cdate: it.contractDate || '', idate: idate, ddate: monthEnd(idate), due: won(bal), paid: won(paid), total: won(total) } });
+        fill: { site: it.name, owner: it.owner || siteOwner(it.name), addr: it.address || '', cdate: it.contractDate || '', idate: idate, ddate: monthEnd(idate), due: won(bal), paid: won(paid), total: won(total) } });
     });
     return out;
   }
@@ -3213,7 +3214,7 @@ function allItems() { var x = excMap(); return groups().concat(items(), newSites
       '<div class="head" style="' + g2 + '"><span class="th">시행일자</span><span class="th">종류</span><span class="th">발전소</span><span class="th">사업주</span><span class="th r">금액</span><span class="th">상태</span><span class="th">등기번호</span><span class="th">파일</span></div>' +
       (L.length ? L.map(function (r) {
         var unp = r.kind === '미납공문';
-        return '<div class="row" style="' + g2 + ';font-size:14px;min-height:52px"><span class="num" style="color:var(--sub2)">' + dot(r.date) + '</span><span><span class="chip" style="border-radius:6px;' + (unp ? 'background:#FEF3C7;color:#92400E' : 'background:#FFE4E6;color:#9F1239') + '">' + h(r.kind) + '</span></span><span style="font-weight:600">' + h(r.site) + '</span><span style="color:var(--sub2)">' + h(r.owner || '') + '</span><span class="num r" style="font-weight:600;color:var(--red)">' + fmt(r.amount) + '</span>' +
+        return '<div class="row" style="' + g2 + ';font-size:14px;min-height:52px"><span class="num" style="color:var(--sub2)">' + dot(r.date) + '</span><span><span class="chip" style="border-radius:6px;' + (unp ? 'background:#FEF3C7;color:#92400E' : 'background:#FFE4E6;color:#9F1239') + '">' + h(r.kind) + '</span></span><span style="font-weight:600">' + h(r.site) + '</span><span style="color:var(--sub2)">' + h(r.owner || siteOwner(r.site)) + '</span><span class="num r" style="font-weight:600;color:var(--red)">' + fmt(r.amount) + '</span>' +
           '<select data-lgst="' + r.id + '" aria-label="상태" style="min-height:36px;border:1px solid #D9DFD6;border-radius:8px;font-size:13px;background:#FFF">' + ['작성', '발송', '수령', '입금완료', '보류'].map(function (s) { return '<option' + (r.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
           '<input data-lgreg="' + r.id + '" aria-label="등기번호" placeholder="등기번호" value="' + h(r.reg || '') + '" style="min-height:36px;padding:0 8px;border:1px solid #D9DFD6;border-radius:8px;font-size:13px;min-width:0">' +
           '<span style="display:flex;gap:6px"><button class="tab" data-lgagain="' + r.id + '" style="min-height:36px;border-radius:8px;padding:0 10px">다시 받기</button><button class="tab" data-lgdel="' + r.id + '" style="min-height:36px;border-radius:8px;padding:0 10px;color:var(--red)">' + (S.nfDel === r.id ? '삭제 확인' : '삭제') + '</button></span></div>';
@@ -3223,7 +3224,7 @@ function allItems() { var x = excMap(); return groups().concat(items(), newSites
     var g = 'grid-template-columns:minmax(120px,1fr) 110px 110px 110px 150px 120px 70px';
     return out + '<section class="card sec"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px"><h2>미납 공문 발송 대상</h2><span class="num" style="font-size:14px;color:var(--sub2)">합계 <strong style="color:var(--ink)">' + fmt(total) + '</strong> 원</span></div><div class="scroll"><div style="min-width:830px">' +
       '<div class="head" style="' + g + '"><span class="th">현장</span><span class="th">사업주</span><span class="th">사용전검사</span><span class="th">기한일</span><span class="th r">미납 금액</span><span class="th r">공문 작성일</span><span class="th"></span></div>' +
-      N.map(function (n) { return '<div class="row" style="' + g + ';font-size:14px;min-height:50px"><span style="font-weight:600">' + h(n.site) + '</span><span style="color:var(--sub2)">' + h(n.owner || '—') + '</span><span class="num">' + dot(n.insp) + '</span><span class="num">' + dot(n.due) + '</span><span class="num r" style="font-weight:600;color:var(--red)">' + fmt(nfAmt(n)) + '</span><span class="num r" style="color:var(--sub2)">' + dot(n.date) + '</span><span><button class="tab" data-nfpick="' + h(n.site) + '" style="min-height:34px;padding:0 10px">작성</button></span></div>'; }).join('') + '</div></div></section>';
+      N.map(function (n) { return '<div class="row" style="' + g + ';font-size:14px;min-height:50px"><span style="font-weight:600">' + h(n.site) + '</span><span style="color:var(--sub2)">' + h(n.owner || (nfErp(n.site) || {}).owner || siteOwner(n.site) || '—') + '</span><span class="num">' + dot(n.insp) + '</span><span class="num">' + dot(n.due) + '</span><span class="num r" style="font-weight:600;color:var(--red)">' + fmt(nfAmt(n)) + '</span><span class="num r" style="color:var(--sub2)">' + dot(n.date) + '</span><span><button class="tab" data-nfpick="' + h(n.site) + '" style="min-height:34px;padding:0 10px">작성</button></span></div>'; }).join('') + '</div></div></section>';
   }
   function docVals(f, kind) {
     var due = numOf(f.due);
