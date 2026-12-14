@@ -1001,12 +1001,12 @@
         '.dp-chip.due{border-color:#e07a72;background:#fdeceb;color:#b3261e;font-weight:700}.dp-chip.done{opacity:.55;text-decoration:line-through}' +
         '.dp-add{align-self:flex-end;border:1px dashed #9cc2ee;background:transparent;color:#0b6bcb;border-radius:4px;font-size:10px;line-height:1.3;padding:0 5px;cursor:pointer;opacity:.45}.cell:hover .dp-add{opacity:1}' +
         '#dp-modal{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:100000;display:flex;align-items:center;justify-content:center}' +
-        '#dp-modal .box{background:#fff;border-radius:12px;padding:16px 18px;width:min(420px,94vw);max-height:90vh;overflow:auto;font:14px/1.5 sans-serif;color:#222;box-shadow:0 10px 40px rgba(0,0,0,.3)}' +
+        '#dp-modal .dp-box{display:block!important;background:#fff;border-radius:12px;padding:16px 18px;width:min(420px,94vw);max-height:90vh;overflow:auto;font:14px/1.5 sans-serif;color:#222;box-shadow:0 10px 40px rgba(0,0,0,.3)}' +
         '#dp-modal h3{margin:0 0 10px;font-size:16px}#dp-modal label{display:block;margin:8px 0 2px;font-size:12px;color:#555}' +
         '#dp-modal input{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #bbb;border-radius:6px;font-size:14px}' +
-        '#dp-modal .row{display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #eee;font-size:13px}#dp-modal .row .s{flex:1}' +
+        '#dp-modal .dp-row{display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #eee;font-size:13px}#dp-modal .dp-row .dp-s{flex:1}' +
         '#dp-modal button{border:1px solid #0b6bcb;background:#fff;color:#0b6bcb;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:13px}' +
-        '#dp-modal button.pri{background:#0b6bcb;color:#fff}#dp-modal .msg{color:#c5221f;font-size:12px;min-height:16px;margin-top:6px}';
+        '#dp-modal button.pri{background:#0b6bcb;color:#fff}#dp-modal #dp-msg{color:#c5221f;font-size:12px;min-height:16px;margin-top:6px}';
       document.head.appendChild(s);
     }
 
@@ -1015,12 +1015,12 @@
       var m = document.createElement('div'); m.id = 'dp-modal';
       var names = {}; [].slice.call(document.querySelectorAll('.cell .ev')).forEach(function (b) { names[b.textContent.trim()] = 1; });
       var dl = Object.keys(names).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
-      m.innerHTML = '<div class="box"><h3>💰 입금예정 입력</h3><div id="dp-list"></div>' +
+      m.innerHTML = '<div class="dp-box"><h3>💰 입금예정 입력</h3><div id="dp-list"></div>' +
         '<label>입금예정일</label><input id="dp-date" type="date" value="' + esc(date) + '">' +
         '<label>입금예정 금액(원)</label><input id="dp-amt" inputmode="numeric" placeholder="예: 50,000,000">' +
         '<label>발전소 / 입금처</label><input id="dp-site" list="dp-dl" placeholder="발전소명"><datalist id="dp-dl">' + dl + '</datalist>' +
         '<label>메모 (선택)</label><input id="dp-memo" placeholder="예: 잔금 1차">' +
-        '<div class="msg" id="dp-msg"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button id="dp-cancel">닫기</button><button class="pri" id="dp-save">저장</button></div></div>';
+        '<div id="dp-msg"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button id="dp-cancel">닫기</button><button class="pri" id="dp-save">저장</button></div></div>';
       document.body.appendChild(m);
       m.addEventListener('mousedown', function (e) { if (e.target === m) closeModal(); });
       var amt = m.querySelector('#dp-amt');
@@ -1045,7 +1045,7 @@
       var box = document.getElementById('dp-list'); if (!box) return;
       var list = items.filter(function (x) { return x.date === date; });
       box.innerHTML = list.length ? ('<div style="font-size:12px;color:#555;margin-bottom:2px">' + esc(date) + ' 등록된 입금예정</div>' + list.map(function (x) {
-        return '<div class="row"><span class="s">' + esc(x.site || '(입금처 없음)') + (x.memo ? ' <span style="color:#777">· ' + esc(x.memo) + '</span>' : '') + '<br><b>' + won(x.amount) + '원</b>' + (x.done ? ' <span style="color:#188038">입금확인됨</span>' : '') + '</span>' +
+        return '<div class="dp-row"><span class="dp-s">' + esc(x.site || '(입금처 없음)') + (x.memo ? ' <span style="color:#777">· ' + esc(x.memo) + '</span>' : '') + '<br><b>' + won(x.amount) + '원</b>' + (x.done ? ' <span style="color:#188038">입금확인됨</span>' : '') + '</span>' +
           '<button data-act="done" data-id="' + esc(x.id) + '">' + (x.done ? '확인취소' : '입금확인') + '</button><button data-act="del" data-id="' + esc(x.id) + '">삭제</button></div>';
       }).join('')) : '';
       [].slice.call(box.querySelectorAll('button')).forEach(function (b) {
