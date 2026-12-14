@@ -1165,7 +1165,7 @@
       var sec = res.closest('section'); if (!sec) return;
       var p = document.getElementById('dd-panel');
       var sig = JSON.stringify(items);
-      if (p && p.getAttribute('data-sig') === sig && p.nextElementSibling === sec) return;
+      if (p && p.getAttribute('data-sig') === sig && p.previousElementSibling === sec) return;
       var keep = {}; if (p) { ['dd-site', 'dd-amt', 'dd-reason'].forEach(function (id) { var e = document.getElementById(id); keep[id] = e ? e.value : ''; }); p.remove(); }
       p = document.createElement('section'); p.id = 'dd-panel'; p.className = 'card sec'; p.setAttribute('data-sig', sig);
       p.innerHTML = '<h3>영업비 공제 대기 목록</h3><div class="dd-sub">영업비에서 차감해야 할 건을 미리 등록해 두면, 단가 계산기에서 같은 발전소로 영업비를 계산할 때 차감 알람이 뜹니다.</div>' +
@@ -1174,7 +1174,7 @@
           return '<div class="dd-row' + (x.done ? ' done' : '') + '"><span class="dd-t"><b>' + esc(x.site) + '</b>' + (x.amount ? ' · ' + won(x.amount) + '원' : '') + (x.reason ? ' · ' + esc(x.reason) : '') + (x.done ? ' (차감 완료)' : '') + '</span>' +
             '<button data-act="done" data-id="' + esc(x.id) + '">' + (x.done ? '되돌리기' : '차감 완료') + '</button><button data-act="del" data-id="' + esc(x.id) + '">삭제</button></div>';
         }).join('') : '<div class="dd-sub">등록된 공제 항목이 없습니다.</div>');
-      sec.parentNode.insertBefore(p, sec);
+      sec.parentNode.insertBefore(p, sec.nextSibling);
       ['dd-site', 'dd-amt', 'dd-reason'].forEach(function (id) { if (keep[id]) document.getElementById(id).value = keep[id]; });
       var amt = document.getElementById('dd-amt');
       amt.addEventListener('input', function () { var d = amt.value.replace(/[^0-9]/g, ''); amt.value = d ? Number(d).toLocaleString('ko-KR') : ''; });
