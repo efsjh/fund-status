@@ -1068,7 +1068,7 @@
     function decorate(force) {
       var info = calInfo(); if (!info) return;
       var cells = document.querySelectorAll('.cell'); if (!cells.length) return;
-      if (!loaded && !loading && key() && Date.now() - lastTry > 30000) load();
+      if (!loaded && !loading && key() && Date.now() - lastTry > 3000) load();
       css(); if (mo) mo.disconnect();
       try {
         var t = today();
@@ -1192,7 +1192,7 @@
     function refresh(force) {
       var res = document.getElementById('ccRes'), nm = document.getElementById('cc_name');
       if (!res || !nm || nm.offsetParent === null) return;
-      if (items === null) { if (!loading && key() && Date.now() - lastTry > 30000) load(); return; }
+      if (items === null) { if (!loading && key() && Date.now() - lastTry > 3000) load(); return; }
       css(); if (mo) mo.disconnect();
       try { drawPanel(res); drawAlert(res); } finally { observe(); }
     }
