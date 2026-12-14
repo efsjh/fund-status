@@ -960,3 +960,144 @@
   }).observe(document.body, { childList: true, subtree: true });
   apply();
 })();
+
+
+/* ===== 입금예정 (채권관리 달력에서 입력 → 일일자금일보 지출알림 옆에 알람) =====
+ * 달력 날짜의 ＋ 버튼으로 입금예정 날짜·금액을 입력하면 자금현황 웹앱(deposits)에 저장되고,
+ * 입금예정일이 되면 일일자금일보 상단에 입금확인 전까지 알람이 유지됩니다. */
+(function () {
+  try {
+    var items = [], loaded = false, loading = false, lastTry = 0, mo = null, timer = null;
+    function scriptText() { var s = document.scripts; for (var i = 0; i < s.length; i++) if (!s[i].src && s[i].textContent.indexOf('var API') >= 0) return s[i].textContent; return ''; }
+    var API = (/var API\s*=\s*'([^']+)'/.exec(scriptText()) || [])[1];
+    if (!API) return;
+    function key() { try { return localStorage.getItem('fs-key') || ''; } catch (e) { return ''; } }
+    function post(body) { body.key = key(); return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    function won(n) { return Number(n || 0).toLocaleString('ko-KR'); }
+    function pad(n) { return ('0' + n).slice(-2); }
+    function today() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }); }
+    function uid() { return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+    function load() {
+      if (loading || !key()) return;
+      loading = true; lastTry = Date.now();
+      post({ parts: ['deposits'] }).then(function (r) { if (r && r.ok && r.deposits) { items = r.deposits; loaded = true; } }).catch(function () {}).then(function () { loading = false; decorate(true); });
+    }
+    function save(next, cb) {
+      var cutoff = new Date(Date.now() - 90 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+      next = next.filter(function (x) { return !(x.done && x.date < cutoff); });
+      post({ action: 'saveDeposits', items: next }).then(function (r) {
+        if (!r || !r.ok) throw new Error((r && r.error) || '저장 실패');
+        items = r.deposits || next; loaded = true; decorate(true); cb && cb(null);
+      }).catch(function (e) { cb && cb(e); });
+    }
+
+    function css() {
+      if (document.getElementById('dp-css')) return;
+      var s = document.createElement('style'); s.id = 'dp-css';
+      s.textContent = '.dp-wrap{margin-top:3px;display:flex;flex-direction:column;gap:2px}' +
+        '.dp-chip{display:block;width:100%;text-align:left;border:1px solid #9cc2ee;background:#e8f1fc;color:#0b4f9c;border-radius:4px;padding:1px 4px;font-size:10px;line-height:1.35;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+        '.dp-chip.due{border-color:#e07a72;background:#fdeceb;color:#b3261e;font-weight:700}.dp-chip.done{opacity:.55;text-decoration:line-through}' +
+        '.dp-add{align-self:flex-end;border:1px dashed #9cc2ee;background:transparent;color:#0b6bcb;border-radius:4px;font-size:10px;line-height:1.3;padding:0 5px;cursor:pointer;opacity:.45}.cell:hover .dp-add{opacity:1}' +
+        '#dp-modal{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:100000;display:flex;align-items:center;justify-content:center}' +
+        '#dp-modal .box{background:#fff;border-radius:12px;padding:16px 18px;width:min(420px,94vw);max-height:90vh;overflow:auto;font:14px/1.5 sans-serif;color:#222;box-shadow:0 10px 40px rgba(0,0,0,.3)}' +
+        '#dp-modal h3{margin:0 0 10px;font-size:16px}#dp-modal label{display:block;margin:8px 0 2px;font-size:12px;color:#555}' +
+        '#dp-modal input{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #bbb;border-radius:6px;font-size:14px}' +
+        '#dp-modal .row{display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #eee;font-size:13px}#dp-modal .row .s{flex:1}' +
+        '#dp-modal button{border:1px solid #0b6bcb;background:#fff;color:#0b6bcb;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:13px}' +
+        '#dp-modal button.pri{background:#0b6bcb;color:#fff}#dp-modal .msg{color:#c5221f;font-size:12px;min-height:16px;margin-top:6px}';
+      document.head.appendChild(s);
+    }
+
+    function openModal(date) {
+      css(); closeModal();
+      var m = document.createElement('div'); m.id = 'dp-modal';
+      var names = {}; [].slice.call(document.querySelectorAll('.cell .ev')).forEach(function (b) { names[b.textContent.trim()] = 1; });
+      var dl = Object.keys(names).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+      m.innerHTML = '<div class="box"><h3>💰 입금예정 입력</h3><div id="dp-list"></div>' +
+        '<label>입금예정일</label><input id="dp-date" type="date" value="' + esc(date) + '">' +
+        '<label>입금예정 금액(원)</label><input id="dp-amt" inputmode="numeric" placeholder="예: 50,000,000">' +
+        '<label>발전소 / 입금처</label><input id="dp-site" list="dp-dl" placeholder="발전소명"><datalist id="dp-dl">' + dl + '</datalist>' +
+        '<label>메모 (선택)</label><input id="dp-memo" placeholder="예: 잔금 1차">' +
+        '<div class="msg" id="dp-msg"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button id="dp-cancel">닫기</button><button class="pri" id="dp-save">저장</button></div></div>';
+      document.body.appendChild(m);
+      m.addEventListener('mousedown', function (e) { if (e.target === m) closeModal(); });
+      var amt = m.querySelector('#dp-amt');
+      amt.addEventListener('input', function () { var d = amt.value.replace(/[^0-9]/g, ''); amt.value = d ? Number(d).toLocaleString('ko-KR') : ''; });
+      m.querySelector('#dp-cancel').onclick = closeModal;
+      m.querySelector('#dp-save').onclick = function () {
+        var d = m.querySelector('#dp-date').value, a = Number(amt.value.replace(/[^0-9]/g, '')), s = m.querySelector('#dp-site').value.trim(), memo = m.querySelector('#dp-memo').value.trim();
+        var msg = m.querySelector('#dp-msg');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { msg.textContent = '입금예정일을 선택해 주세요.'; return; }
+        if (!a) { msg.textContent = '입금예정 금액을 입력해 주세요.'; return; }
+        if (!key()) { msg.textContent = '접속 키가 없습니다. 자금현황 페이지에서 키를 먼저 입력해 주세요.'; return; }
+        msg.textContent = '저장 중…';
+        save(items.concat([{ id: uid(), date: d, amount: a, site: s, memo: memo, done: false }]), function (e) {
+          if (e) { msg.textContent = '저장 실패: ' + e.message; return; }
+          closeModal();
+        });
+      };
+      drawList(date);
+      setTimeout(function () { var a = m.querySelector('#dp-amt'); a && a.focus(); }, 50);
+    }
+    function drawList(date) {
+      var box = document.getElementById('dp-list'); if (!box) return;
+      var list = items.filter(function (x) { return x.date === date; });
+      box.innerHTML = list.length ? ('<div style="font-size:12px;color:#555;margin-bottom:2px">' + esc(date) + ' 등록된 입금예정</div>' + list.map(function (x) {
+        return '<div class="row"><span class="s">' + esc(x.site || '(입금처 없음)') + (x.memo ? ' <span style="color:#777">· ' + esc(x.memo) + '</span>' : '') + '<br><b>' + won(x.amount) + '원</b>' + (x.done ? ' <span style="color:#188038">입금확인됨</span>' : '') + '</span>' +
+          '<button data-act="done" data-id="' + esc(x.id) + '">' + (x.done ? '확인취소' : '입금확인') + '</button><button data-act="del" data-id="' + esc(x.id) + '">삭제</button></div>';
+      }).join('')) : '';
+      [].slice.call(box.querySelectorAll('button')).forEach(function (b) {
+        b.onclick = function () {
+          var id = b.getAttribute('data-id'), act = b.getAttribute('data-act'), next;
+          if (act === 'del') { if (!confirm('이 입금예정을 삭제할까요?')) return; next = items.filter(function (x) { return x.id !== id; }); }
+          else next = items.map(function (x) { return x.id === id ? { id: x.id, date: x.date, amount: x.amount, site: x.site, memo: x.memo, done: !x.done } : x; });
+          b.disabled = true;
+          save(next, function (e) { var msg = document.getElementById('dp-msg'); if (e && msg) msg.textContent = '실패: ' + e.message; drawList(date); });
+        };
+      });
+    }
+    function closeModal() { var m = document.getElementById('dp-modal'); if (m) m.remove(); }
+
+    function calInfo() {
+      var hs = document.querySelectorAll('h2');
+      for (var i = 0; i < hs.length; i++) { var m = /^(\d{4})년\s*(\d{1,2})월/.exec(hs[i].textContent.trim()); if (m && hs[i].offsetParent !== null) return { y: +m[1], m: +m[2] }; }
+      return null;
+    }
+    function decorate(force) {
+      var info = calInfo(); if (!info) return;
+      var cells = document.querySelectorAll('.cell'); if (!cells.length) return;
+      if (!loaded && !loading && key() && Date.now() - lastTry > 30000) load();
+      css(); if (mo) mo.disconnect();
+      try {
+        var t = today();
+        [].slice.call(cells).forEach(function (c) {
+          if (c.classList.contains('out')) return;
+          var n = parseInt((c.querySelector('.num') || {}).textContent, 10); if (!n) return;
+          var date = info.y + '-' + pad(info.m) + '-' + pad(n);
+          var list = items.filter(function (x) { return x.date === date; });
+          var sig = date + '|' + list.map(function (x) { return x.id + x.amount + x.done + x.site; }).join(',');
+          if (!force && c.getAttribute('data-dp') === sig && c.querySelector('.dp-wrap')) return;
+          c.setAttribute('data-dp', sig);
+          [].slice.call(c.querySelectorAll('.dp-wrap')).forEach(function (e) { e.remove(); });
+          var w = document.createElement('div'); w.className = 'dp-wrap';
+          list.forEach(function (x) {
+            var b = document.createElement('button'); b.type = 'button';
+            b.className = 'dp-chip' + (x.done ? ' done' : (x.date <= t ? ' due' : ''));
+            b.textContent = '💰 ' + (x.site ? x.site + ' ' : '') + won(x.amount);
+            b.title = x.date + ' 입금예정 ' + won(x.amount) + '원' + (x.memo ? ' · ' + x.memo : '') + (x.done ? ' (입금확인됨)' : '');
+            b.onclick = function (e) { e.stopPropagation(); openModal(date); };
+            w.appendChild(b);
+          });
+          var a = document.createElement('button'); a.type = 'button'; a.className = 'dp-add'; a.textContent = '＋입금'; a.title = date + ' 입금예정 추가';
+          a.onclick = function (e) { e.stopPropagation(); openModal(date); };
+          w.appendChild(a); c.appendChild(w);
+        });
+      } finally { observe(); }
+    }
+    function observe() { if (!mo) mo = new MutationObserver(function () { clearTimeout(timer); timer = setTimeout(function () { decorate(false); }, 150); }); mo.observe(document.body, { childList: true, subtree: true }); }
+    function start() { load(); decorate(false); observe(); setInterval(function () { if (!document.hidden) load(); }, 300000); }
+    if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+  } catch (e) { try { console.warn('입금예정 초기화 실패', e); } catch (_) {} }
+})();
