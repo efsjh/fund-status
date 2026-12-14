@@ -1103,10 +1103,11 @@
 })();
 
 
-/* ===== 영업비 공제 대기 (영업수당관리에서 입력 → 해당 발전소 영업비 계산 시 차감 알람) ===== */
+/* ===== 영업비 공제 대기 (영업수당관리에서 입력 → 해당 발전소 영업비 계산 시 차감 알람/팝업) ===== */
 (function () {
   try {
-    var items = null, loading = false, lastTry = 0, mo = null, timer = null, lastQ = '';
+    var items = null, loading = false, lastTry = 0, saving = false, noAccess = false, mo = null, timer = null;
+    var editId = null, sig = '', popKey = '', lastQ = '';
     function scriptText() { var s = document.scripts; for (var i = 0; i < s.length; i++) if (!s[i].src && s[i].textContent.indexOf('var API') >= 0) return s[i].textContent; return ''; }
     var API = (/var API\s*=\s*'([^']+)'/.exec(scriptText()) || [])[1];
     if (!API) return;
@@ -1118,16 +1119,22 @@
     function norm(s) { return String(s || '').replace(/[\s\-_()（）]/g, '').toLowerCase(); }
     function match(site, q) { var a = norm(site), b = norm(q); return a.length >= 2 && b.length >= 2 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0); }
     function val(id) { var e = document.getElementById(id); return e ? e.value : ''; }
+    function setVal(id, v) { var e = document.getElementById(id); if (e) e.value = v; }
+    function find(id) { for (var i = 0; items && i < items.length; i++) if (items[i].id === id) return items[i]; return null; }
 
     function load() {
-      if (loading || !key()) return; loading = true; lastTry = Date.now();
-      post({ parts: ['deductions'] }).then(function (r) { if (r && r.ok && r.deductions) items = r.deductions; }).catch(function () {}).then(function () { loading = false; refresh(true); });
+      if (loading || saving || !key()) return; loading = true; lastTry = Date.now();
+      post({ parts: ['deductions'] }).then(function (r) {
+        if (r && r.ok && r.deductions) items = r.deductions;
+        else if (r && r.ok) noAccess = true;
+      }).catch(function () {}).then(function () { loading = false; refresh(); });
     }
     function save(next, cb) {
+      if (saving) return; saving = true;
       post({ action: 'saveDeductions', items: next }).then(function (r) {
         if (!r || !r.ok) throw new Error((r && r.error) || '저장 실패');
-        items = r.deductions || next; refresh(true); cb && cb(null);
-      }).catch(function (e) { cb && cb(e); });
+        items = r.deductions || next; saving = false; sig = ''; refresh(); cb && cb(null);
+      }).catch(function (e) { saving = false; cb && cb(e); });
     }
     function css() {
       if (document.getElementById('dd-css')) return;
@@ -1135,72 +1142,134 @@
       s.textContent = '#dd-alert{margin:10px 0;padding:10px 14px;border:2px solid #d93025;background:#fdeceb;color:#a50e0e;border-radius:10px;font-size:14px;line-height:1.5}' +
         '#dd-alert b.t{font-size:15px}#dd-alert .dd-r{display:flex;gap:8px;align-items:center;margin-top:4px}#dd-alert .dd-r span{flex:1}' +
         '#dd-panel h3{margin:0 0 4px;font-size:16px}#dd-panel .dd-sub{color:#666;font-size:12px;margin-bottom:8px}' +
-        '#dd-panel .dd-form{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}#dd-panel .dd-form input{padding:7px 9px;border:1px solid #bbb;border-radius:6px;font-size:13px;min-width:0}' +
-        '#dd-panel .dd-form input.s{width:160px}#dd-panel .dd-form input.a{width:130px}#dd-panel .dd-form input.r{flex:1;min-width:160px}' +
-        '#dd-panel .dd-row,#dd-alert .dd-r{font-size:13px}#dd-panel .dd-row{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #eee}#dd-panel .dd-row .dd-t{flex:1}' +
-        '#dd-panel .dd-row.done .dd-t{opacity:.5;text-decoration:line-through}#dd-panel button,#dd-alert button{border:1px solid #0b6bcb;background:#fff;color:#0b6bcb;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px}' +
-        '#dd-panel button.pri{background:#0b6bcb;color:#fff}#dd-alert button{border-color:#a50e0e;color:#a50e0e}#dd-msg{color:#c5221f;font-size:12px;min-height:14px}';
+        '#dd-panel .dd-form{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}#dd-panel .dd-form input{padding:7px 9px;border:1px solid #bbb;border-radius:6px;font-size:13px}' +
+        '#dd-panel button,#dd-alert button,#dd-pop button{padding:6px 12px;border:1px solid #1a56db;background:#fff;color:#1a56db;border-radius:6px;font-size:12px;cursor:pointer}' +
+        '#dd-panel #dd-add,#dd-pop button.pri{background:#1a56db;color:#fff}' +
+        '#dd-panel .dd-row{display:flex;gap:6px;align-items:center;padding:6px 4px;border-top:1px solid #eee;font-size:13px}#dd-panel .dd-row .dd-t{flex:1;min-width:0;word-break:break-all}' +
+        '#dd-panel .dd-row.done .dd-t{text-decoration:line-through;color:#999}#dd-panel .dd-row.edit{background:#fff8e1}#dd-panel .dd-empty{color:#888;font-size:12px;padding:6px 0}' +
+        '#dd-pop{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.45);z-index:99999;display:flex;align-items:center;justify-content:center}' +
+        '#dd-pop .dd-bx{background:#fff;border:3px solid #d93025;border-radius:14px;max-width:460px;width:92%;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.35)}' +
+        '#dd-pop h4{margin:0 0 8px;color:#a50e0e;font-size:18px}#dd-pop .dd-i{display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #f0c4c1;font-size:14px;line-height:1.5}#dd-pop .dd-i span{flex:1}' +
+        '#dd-pop .dd-bt{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}';
       document.head.appendChild(s);
     }
-    function setDone(id, d) { save(items.map(function (x) { return x.id === id ? { id: x.id, site: x.site, amount: x.amount, reason: x.reason, done: d } : x; }), function (e) { if (e) alert('저장 실패: ' + e.message); }); }
-    function del(id) { if (!confirm('이 공제 항목을 삭제할까요?')) return; save(items.filter(function (x) { return x.id !== id; }), function (e) { if (e) alert('삭제 실패: ' + e.message); }); }
+    function section() { var r = document.getElementById('ccRes'); return r && r.closest ? r.closest('section') : null; }
+    function matches() {
+      if (!items) return [];
+      var qs = [val('cc_name'), val('ccSite')];
+      return items.filter(function (d) { if (d.done) return false; for (var i = 0; i < qs.length; i++) if (match(d.site, qs[i])) return true; return false; });
+    }
+    function line(d) { return '<b>' + esc(d.site) + '</b> · ' + won(d.amount) + '원' + (d.reason ? ' · ' + esc(d.reason) : ''); }
 
-    function drawAlert(res) {
-      var el = document.getElementById('dd-alert');
-      var q1 = val('cc_name'), q2 = val('ccSite');
-      var hits = (items || []).filter(function (x) { return !x.done && (match(x.site, q1) || match(x.site, q2)); });
-      var sig = hits.map(function (x) { return x.id + x.amount; }).join(',');
-      if (!hits.length) { if (el) el.remove(); return; }
-      if (el && el.getAttribute('data-sig') === sig && el.nextSibling === res) return;
-      if (el) el.remove();
-      el = document.createElement('div'); el.id = 'dd-alert'; el.setAttribute('data-sig', sig);
-      var sum = 0; hits.forEach(function (x) { sum += Number(x.amount) || 0; });
-      el.innerHTML = '<b class="t">⚠️ 영업비 차감 필요 — 이 발전소에 공제 대기 항목이 있습니다' + (sum ? ' (합계 ' + won(sum) + '원)' : '') + '</b>' + hits.map(function (x) {
-        return '<div class="dd-r"><span>' + esc(x.site) + (x.amount ? ' · <b>' + won(x.amount) + '원</b>' : '') + (x.reason ? ' · ' + esc(x.reason) : '') + '</span><button data-id="' + esc(x.id) + '">차감 완료</button></div>';
-      }).join('');
-      res.parentNode.insertBefore(el, res);
-      [].slice.call(el.querySelectorAll('button')).forEach(function (b) { b.onclick = function () { b.disabled = true; setDone(b.getAttribute('data-id'), true); }; });
-    }
-    function drawPanel(res) {
-      var sec = res.closest('section'); if (!sec) return;
-      var p = document.getElementById('dd-panel');
-      var sig = JSON.stringify(items);
-      if (p && p.getAttribute('data-sig') === sig && p.previousElementSibling === sec) return;
-      var keep = {}; if (p) { ['dd-site', 'dd-amt', 'dd-reason'].forEach(function (id) { var e = document.getElementById(id); keep[id] = e ? e.value : ''; }); p.remove(); }
-      p = document.createElement('section'); p.id = 'dd-panel'; p.className = 'card sec'; p.setAttribute('data-sig', sig);
-      p.innerHTML = '<h3>영업비 공제 대기 목록</h3><div class="dd-sub">영업비에서 차감해야 할 건을 미리 등록해 두면, 단가 계산기에서 같은 발전소로 영업비를 계산할 때 차감 알람이 뜹니다.</div>' +
-        '<div class="dd-form"><input class="s" id="dd-site" placeholder="발전소명"><input class="a" id="dd-amt" inputmode="numeric" placeholder="공제 금액(원, 선택)"><input class="r" id="dd-reason" placeholder="공제 사유 (예: 선지급분, 하자보수비)"><button class="pri" id="dd-add">등록</button></div><div id="dd-msg"></div>' +
-        (items.length ? items.map(function (x) {
-          return '<div class="dd-row' + (x.done ? ' done' : '') + '"><span class="dd-t"><b>' + esc(x.site) + '</b>' + (x.amount ? ' · ' + won(x.amount) + '원' : '') + (x.reason ? ' · ' + esc(x.reason) : '') + (x.done ? ' (차감 완료)' : '') + '</span>' +
-            '<button data-act="done" data-id="' + esc(x.id) + '">' + (x.done ? '되돌리기' : '차감 완료') + '</button><button data-act="del" data-id="' + esc(x.id) + '">삭제</button></div>';
-        }).join('') : '<div class="dd-sub">등록된 공제 항목이 없습니다.</div>');
+    function buildPanel(sec) {
+      var p = document.createElement('section'); p.className = 'card sec'; p.id = 'dd-panel';
+      p.innerHTML = '<h3>영업비 공제 대기 목록</h3><div class="dd-sub">영업비에서 차감해야 할 건을 미리 등록해 두면, 단가 계산기에서 같은 발전소로 영업비를 계산할 때 차감 알람이 뜹니다. 발전소명은 목록에서 선택하세요.</div>' +
+        '<div class="dd-form"><input id="dd-site" list="ccSiteList" autocomplete="off" placeholder="발전소명 (선택/검색)" style="width:210px">' +
+        '<input id="dd-amt" inputmode="numeric" autocomplete="off" placeholder="공제 금액(원)" style="width:130px">' +
+        '<input id="dd-reason" autocomplete="off" placeholder="공제 사유 (예: 선지급분, 추가공사비)" style="flex:1;min-width:200px">' +
+        '<button type="button" id="dd-add">등록</button><button type="button" id="dd-cancel" style="display:none">취소</button></div>' +
+        '<div id="dd-list"></div>';
       sec.parentNode.insertBefore(p, sec.nextSibling);
-      ['dd-site', 'dd-amt', 'dd-reason'].forEach(function (id) { if (keep[id]) document.getElementById(id).value = keep[id]; });
-      var amt = document.getElementById('dd-amt');
-      amt.addEventListener('input', function () { var d = amt.value.replace(/[^0-9]/g, ''); amt.value = d ? Number(d).toLocaleString('ko-KR') : ''; });
-      document.getElementById('dd-add').onclick = function () {
-        var site = document.getElementById('dd-site').value.trim(), a = Number(amt.value.replace(/[^0-9]/g, '')), reason = document.getElementById('dd-reason').value.trim(), msg = document.getElementById('dd-msg');
-        if (!site) { msg.textContent = '발전소명을 입력해 주세요.'; return; }
-        if (!a && !reason) { msg.textContent = '공제 금액이나 사유 중 하나는 입력해 주세요.'; return; }
-        msg.textContent = '저장 중…';
-        save(items.concat([{ id: uid(), site: site, amount: a, reason: reason, done: false }]), function (e) { if (e) msg.textContent = '저장 실패: ' + e.message; });
-      };
-      [].slice.call(p.querySelectorAll('.dd-row button')).forEach(function (b) {
-        b.onclick = function () { var id = b.getAttribute('data-id'); if (b.getAttribute('data-act') === 'del') del(id); else { var it = items.filter(function (x) { return x.id === id; })[0]; setDone(id, !(it && it.done)); } };
-      });
+      return p;
     }
-    function refresh(force) {
-      var res = document.getElementById('ccRes'), nm = document.getElementById('cc_name');
-      if (!res || !nm || nm.offsetParent === null) return;
-      if (items === null) { if (!loading && key() && Date.now() - lastTry > 3000) load(); return; }
-      css(); if (mo) mo.disconnect();
-      try { drawPanel(res); drawAlert(res); } finally { observe(); }
+    function formMode() {
+      var a = document.getElementById('dd-add'), c = document.getElementById('dd-cancel');
+      if (a) a.textContent = editId ? '수정 저장' : '등록';
+      if (c) c.style.display = editId ? '' : 'none';
     }
-    function observe() { if (!mo) mo = new MutationObserver(function () { clearTimeout(timer); timer = setTimeout(function () { refresh(false); }, 150); }); mo.observe(document.body, { childList: true, subtree: true }); }
+    function renderList() {
+      var el = document.getElementById('dd-list'); if (!el) return;
+      if (!items.length) { el.innerHTML = '<div class="dd-empty">등록된 공제 항목이 없습니다.</div>'; return; }
+      el.innerHTML = items.map(function (d) {
+        return '<div class="dd-row' + (d.done ? ' done' : '') + (d.id === editId ? ' edit' : '') + '"><span class="dd-t">' + line(d) + '</span>' +
+          '<button type="button" data-dd-edit="' + esc(d.id) + '">수정</button>' +
+          (d.done ? '<button type="button" data-dd-undo="' + esc(d.id) + '">되돌리기</button>' : '<button type="button" data-dd-done="' + esc(d.id) + '">차감 완료</button>') +
+          '<button type="button" data-dd-del="' + esc(d.id) + '">삭제</button></div>';
+      }).join('');
+    }
+    function renderAlert(ms) {
+      var res = document.getElementById('ccRes'), a = document.getElementById('dd-alert');
+      if (!ms.length || !res || !res.parentNode) { if (a) a.parentNode.removeChild(a); return; }
+      var total = 0; ms.forEach(function (d) { total += Number(d.amount || 0); });
+      var h = '<b class="t">⚠️ 영업비 차감 필요</b> — 이 발전소에 공제 대기 항목이 있습니다 (합계 ' + won(total) + '원)' +
+        ms.map(function (d) { return '<div class="dd-r"><span>' + line(d) + '</span><button type="button" data-dd-done="' + esc(d.id) + '">차감 완료</button></div>'; }).join('');
+      if (!a) { a = document.createElement('div'); a.id = 'dd-alert'; }
+      if (a.getAttribute('data-h') !== h) { a.innerHTML = h; a.setAttribute('data-h', h); }
+      if (a.nextSibling !== res) res.parentNode.insertBefore(a, res);
+    }
+    function closePop() { var p = document.getElementById('dd-pop'); if (p) p.parentNode.removeChild(p); }
+    function showPop(ms) {
+      closePop();
+      var total = 0; ms.forEach(function (d) { total += Number(d.amount || 0); });
+      var p = document.createElement('div'); p.id = 'dd-pop';
+      p.innerHTML = '<div class="dd-bx"><h4>⚠️ 영업비 차감 필요</h4><div style="font-size:13px;color:#555;margin-bottom:6px">선택한 발전소에 공제 대기 항목이 있습니다. 영업비 지급 시 아래 금액을 차감하세요. (합계 <b>' + won(total) + '원</b>)</div>' +
+        ms.map(function (d) { return '<div class="dd-i"><span>' + line(d) + '</span><button type="button" data-dd-done="' + esc(d.id) + '">차감 완료</button></div>'; }).join('') +
+        '<div class="dd-bt"><button type="button" class="pri" id="dd-pop-ok">확인</button></div></div>';
+      document.body.appendChild(p);
+    }
+    function refresh() {
+      if (items === null) return;
+      css();
+      var sec = section(), p = document.getElementById('dd-panel');
+      if (!sec) { if (p) p.parentNode.removeChild(p); renderAlert([]); closePop(); return; }
+      if (!p) { p = buildPanel(sec); formMode(); sig = ''; }
+      else if (p.previousElementSibling !== sec) sec.parentNode.insertBefore(p, sec.nextSibling);
+      var ms = matches();
+      var s2 = JSON.stringify(items) + '|' + editId + '|' + ms.map(function (d) { return d.id; }).join(',');
+      if (s2 !== sig) { sig = s2; renderList(); renderAlert(ms); }
+      var mk = ms.map(function (d) { return d.id; }).join(',');
+      if (!ms.length) { popKey = ''; closePop(); }
+      else if (mk !== popKey) { popKey = mk; showPop(ms); }
+    }
+    function update(id, fn) { save(items.map(function (d) { if (d.id !== id) return d; var c = {}; for (var k in d) c[k] = d[k]; fn(c); return c; }), function (e) { if (e) alert('저장 실패: ' + e.message); }); }
+    function onClick(ev) {
+      var t = ev.target; if (!t || !t.closest) return;
+      var b;
+      if ((b = t.closest('[data-dd-done]'))) { update(b.getAttribute('data-dd-done'), function (c) { c.done = true; }); return; }
+      if ((b = t.closest('[data-dd-undo]'))) { update(b.getAttribute('data-dd-undo'), function (c) { c.done = false; }); return; }
+      if ((b = t.closest('[data-dd-del]'))) {
+        var id = b.getAttribute('data-dd-del'), d = find(id);
+        if (d && confirm('"' + d.site + '" 공제 항목을 삭제할까요?')) save(items.filter(function (x) { return x.id !== id; }), function (e) { if (e) alert('삭제 실패: ' + e.message); });
+        return;
+      }
+      if ((b = t.closest('[data-dd-edit]'))) {
+        var d2 = find(b.getAttribute('data-dd-edit')); if (!d2) return;
+        editId = d2.id; setVal('dd-site', d2.site); setVal('dd-amt', won(d2.amount)); setVal('dd-reason', d2.reason || ''); formMode(); sig = ''; refresh();
+        var si = document.getElementById('dd-site'); if (si) { si.scrollIntoView({ block: 'center' }); si.focus(); }
+        return;
+      }
+      if (t.id === 'dd-pop-ok') { closePop(); return; }
+      if (t.id === 'dd-cancel') { editId = null; setVal('dd-site', ''); setVal('dd-amt', ''); setVal('dd-reason', ''); formMode(); sig = ''; refresh(); return; }
+      if (t.id === 'dd-add') {
+        var site = val('dd-site').trim(), amt = parseInt(val('dd-amt').replace(/[^0-9]/g, ''), 10) || 0, reason = val('dd-reason').trim();
+        if (!site) { alert('발전소명을 선택하거나 입력하세요.'); return; }
+        if (!amt) { alert('공제 금액을 입력하세요.'); return; }
+        var next;
+        if (editId) next = items.map(function (d) { if (d.id !== editId) return d; var c = {}; for (var k in d) c[k] = d[k]; c.site = site; c.amount = amt; c.reason = reason; return c; });
+        else next = items.concat([{ id: uid(), site: site, amount: amt, reason: reason, done: false }]);
+        save(next, function (e) {
+          if (e) { alert('저장 실패: ' + e.message); return; }
+          editId = null; setVal('dd-site', ''); setVal('dd-amt', ''); setVal('dd-reason', ''); formMode(); sig = ''; refresh();
+        });
+      }
+    }
+    function onInput(ev) {
+      var t = ev.target; if (!t) return;
+      if (t.id === 'dd-amt') { var n = t.value.replace(/[^0-9]/g, ''); t.value = n ? Number(n).toLocaleString('ko-KR') : ''; }
+      else if (t.id === 'cc_name' || t.id === 'ccSite') refresh();
+    }
+    function poll() {
+      var q = val('cc_name') + '|' + val('ccSite');
+      if (q !== lastQ) { lastQ = q; refresh(); }
+      if (items === null && !noAccess && Date.now() - lastTry > 3000) load();
+    }
+    function observe() { if (!mo) mo = new MutationObserver(function () { clearTimeout(timer); timer = setTimeout(refresh, 150); }); mo.observe(document.body, { childList: true, subtree: true }); }
     function start() {
-      load(); observe(); refresh(false);
-      setInterval(function () { var q = val('cc_name') + '|' + val('ccSite'); if (q !== lastQ) { lastQ = q; refresh(false); } }, 700);
-      setInterval(function () { if (!document.hidden) load(); }, 300000);
+      load(); observe();
+      document.addEventListener('click', onClick);
+      document.addEventListener('input', onInput);
+      document.addEventListener('change', onInput);
+      setInterval(poll, 700);
     }
     if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
   } catch (e) { try { console.warn('영업비 공제 초기화 실패', e); } catch (_) {} }
