@@ -1833,18 +1833,29 @@ body.embed main{padding:20px 24px 32px}
   function moHideSave(o) { try { localStorage.setItem('fs-mo-hide', JSON.stringify(o)); } catch (e) {} S.mo.c = null; }
   // HSEF 구글시트 '매출계획표'의 마진률 (Apps Script 'plan' 파트) — 발전소명으로 이어 붙임
   function planNum(v) { var t = String(v == null ? '' : v).replace(/[^0-9.\-]/g, ''); return t && t !== '-' && t !== '.' ? parseFloat(t) : null; }
+  function planKeys(n) {
+    var a = String(n || ''), b = a.replace(/\([^)]*\)/g, ''), c = b.replace(/^\[[^\]]*\]/, ''), o = [];
+    [a, b, c].forEach(function (x) { var k = norm(x); if (k && o.indexOf(k) < 0) o.push(k); });
+    return o;
+  }
+  function planRows() { var p = S.plan; return !p ? [] : Array.isArray(p) ? p : (p.items || p.rows || []); }
   function planIdx() {
     if (!S.plan) return {};
     if (S.planIdx && S.planIdx.src === S.plan) return S.planIdx.m;
     var m = {};
-    ((S.plan && S.plan.rows) || []).forEach(function (x) { var k = norm(x.name); if (k) (m[k] = m[k] || []).push(x); });
+    planRows().forEach(function (x) { planKeys(x.name).forEach(function (k) { (m[k] = m[k] || []).push(x); }); });
     S.planIdx = { src: S.plan, m: m }; return m;
   }
+  // HSEF 마진율 = 최종 마진 ÷ 최종 계약금 (서버가 마진 금액을 주면 계약금으로 나누고, '12.58%' 같은 글자면 그대로)
   function planOf(r) {
-    var L = planIdx()[norm(r.name)]; if (!L || !L.length) return null;
-    var yr = String(r.date || '').slice(0, 4), hit = L.filter(function (x) { return String(x.sheet || '').indexOf(yr) >= 0; })[0] || L[0];
-    var mg = planNum(hit.margin);
-    return mg == null ? null : { margin: mg, profit: planNum(hit.profit), rev: planNum(hit.rev) };
+    var ix = planIdx(), L = null, ks = planKeys(r.name);
+    for (var i = 0; i < ks.length && !(L && L.length); i++) L = ix[ks[i]];
+    if (!L || !L.length) return null;
+    var yr = String(r.date || '').slice(0, 4), mo = +String(r.date || '').slice(5, 7);
+    var yy = L.filter(function (x) { return String(x.y || x.sheet || '').indexOf(yr) >= 0; }), pool = yy.length ? yy : L;
+    var hit = pool.filter(function (x) { return +x.m === mo; })[0] || pool[0];
+    var rev = planNum(hit.rev), mg = typeof hit.margin === 'string' && hit.margin.indexOf('%') >= 0 ? planNum(hit.margin) : (rev ? planNum(hit.margin != null ? hit.margin : hit.profit) / rev * 100 : null);
+    return mg == null || isNaN(mg) ? null : { margin: mg, rev: rev };
   }
   function moRows() {
     var key = [S.bonds, S.fund, S.sheets, S.matches, S.sites], c = S.mo.c;
