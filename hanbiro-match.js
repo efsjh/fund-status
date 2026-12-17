@@ -32,7 +32,8 @@
   window.HMSettled = SETTLED;
   const HANBIRO_DOC = id => 'https://hsefarm.hanbiro.net/ngw/app/#/approval/view/refer/rdocu/?doc_id=' + id;
   const MAX_READ = 80;           // 한 번에 읽을 결의서 최대 개수
-  const DATE_WINDOW = 45;        // X·빈칸 G열 줄을 같은 건으로 볼 날짜 차이(일)
+  const DATE_WINDOW = 45;        // X·빈칸 G열 줄 / 적요 이름 / 묶음 줄을 같은 건으로 볼 날짜 차이(일)
+  const OK_WINDOW = 180;         // 금액·현장이 모두 같을 때 '일치'로 볼 날짜 차이(일). 이보다 멀면 다른 건으로 봄
 
   /* ===================== 유틸 ===================== */
   const $ = (s, el) => (el || document).querySelector(s);
@@ -471,18 +472,27 @@
       if (d.card) return add(Object.assign(base, { kind: 'card', amount: d.share || d.total }));
       if (!d.approved) return add(Object.assign(base, { kind: 'pending', amount: d.share || d.total }));
       if (d.usd && !d.total) return add(Object.assign(base, { kind: 'usd', amount: 0 }));
+      const when = d.completed || d.drafted;
+      const gap = r => days(r.date, when);                                   // 결의서 날짜와 줄 날짜 차이(일)
+      const nearest = list => list.slice().sort((a, b) => (gap(a) || 0) - (gap(b) || 0))[0];   // 날짜가 가장 가까운 줄
       const amt = d.share;
       if (amt) {
         const cand = rows.filter(r => !used.has(r.row) && r.inout !== '입금' && r.amount === amt);
-        const okRow = cand.find(r => r.site === site);
+        // 금액·현장이 같아도 날짜가 너무 멀면 다른 건 (날짜 없는 줄은 예전처럼 통과)
+        const okRow = nearest(cand.filter(r => r.site === site && !(gap(r) > OK_WINDOW)));
         if (okRow) { used.add(okRow.row); return add(Object.assign(base, { kind: 'ok', amount: amt, row: okRow })); }
-        const named = cand.find(r => hasName(r));
+        // 적요에 현장명이 있어도 날짜가 가까워야 같은 건
+        const named = nearest(cand.filter(r => hasName(r) && gap(r) <= DATE_WINDOW));
         if (named) { used.add(named.row); return add(Object.assign(base, { kind: 'setG', amount: amt, row: named, checked: true })); }
-        const near = cand.find(r => (r.site === 'X' || r.site === 'x' || !r.site) && days(r.date, d.completed || d.drafted) <= DATE_WINDOW);
+        const near = nearest(cand.filter(r => (r.site === 'X' || r.site === 'x' || !r.site) && gap(r) <= DATE_WINDOW));
         if (near) { used.add(near.row); return add(Object.assign(base, { kind: 'setG', amount: amt, row: near, checked: false, weak: true })); }
       }
       if (d.bundle) {
-        const bRow = rows.find(r => !used.has(r.row) && r.inout !== '입금' && r.amount === d.total);
+        // 묶음: 합계가 같고 + 날짜가 가깝고 + G열이 비었거나 X이거나 이 결의서에 적힌 현장일 때만 같은 줄로 봄
+        // (G열이 다른 현장으로 이미 지정된 줄은 금액이 같아도 다른 지출)
+        const bRow = nearest(rows.filter(r => !used.has(r.row) && r.inout !== '입금' && r.amount === d.total
+          && gap(r) <= DATE_WINDOW
+          && (!r.site || r.site === 'X' || r.site === 'x' || r.site === site || (d.sites || []).includes(r.site))));
         if (bRow) {
           used.add(bRow.row);
           const parts = d.sites.map(s => ({ site: s, amount: d.shares[s] || 0 }));
