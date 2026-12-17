@@ -13,6 +13,8 @@
 
   /* ===================== 설정 ===================== */
   const LS_URL = 'hm.gsUrl', LS_KEY = 'hm.gsKey', LS_W = 'hm.width';
+  const LS_AI = 'hm.aiKey', LS_AIM = 'hm.aiModel';   // AI 검토용 API 키·모델 — 코드에 넣지 않고 이 PC 브라우저에만 저장
+  const AI_MODEL = 'claude-sonnet-5-5';
   const mem = {};
   const store = {
     get(k) { try { return localStorage.getItem(k) || mem[k] || ''; } catch (e) { return mem[k] || ''; } },
@@ -137,7 +139,9 @@
   .hm-addr{display:grid;grid-template-columns:118px 84px 1fr 92px;gap:6px} .hm-addr.h{color:var(--hm-mut);font-size:11.5px;margin-bottom:2px}
   #hm-panel .hm-add input{width:100%;padding:4px 6px;font-size:12.5px;background:var(--hm-bg)}
   #hm-panel .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .hm-note{margin-top:6px;font-size:12.5px;color:var(--hm-warn)} .hm-note.ok{color:var(--hm-ok)} .hm-note.mut{color:var(--hm-mut)}
+  .hm-note{margin-top:6px;font-size:12.5px;color:var(--hm-warn)} .hm-note.ok{color:var(--hm-ok)} .hm-note.mut{color:var(--hm-mut)} .hm-note.bad{color:#c62828;font-weight:600} .hm-note.ai{border-left:3px solid currentColor;padding-left:8px}
+  .hm-aibar{margin:8px 0;padding:8px 10px;border:1px dashed var(--hm-line);border-radius:8px;font-size:12.5px} .hm-aibar .hm-aimsg{color:var(--hm-mut);margin-left:6px}
+  .hm-aipair{margin-top:6px;padding-top:6px;border-top:1px solid var(--hm-line)}
   .hm-tb{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:4px}
   .hm-tb th{font-weight:400;color:var(--hm-mut);text-align:left;font-size:12px;border-bottom:1px solid var(--hm-line);padding:4px}
   .hm-tb td{padding:6px 4px;border-bottom:1px solid var(--hm-line);vertical-align:top} .hm-tb .s{color:var(--hm-mut);font-size:12px}
@@ -165,6 +169,9 @@
         <div style="font-size:12px;color:var(--hm-mut)">Apps Script 웹앱 URL과 키 (setupKey 실행 로그에 나온 값)</div>
         <input id="hm-url" placeholder="https://script.google.com/macros/s/.../exec">
         <input id="hm-key" placeholder="키">
+        <div style="font-size:12px;color:var(--hm-mut);margin-top:6px">AI 검토(선택) — Anthropic API 키. 이 PC 브라우저에만 저장되고 저장소·코드에는 들어가지 않습니다</div>
+        <input id="hm-aikey" type="password" autocomplete="off" placeholder="sk-ant-…">
+        <input id="hm-aimodel" placeholder="모델 (비우면 ${AI_MODEL})">
         <div><button class="pri" id="hm-save">저장</button> <button id="hm-test">연결 확인</button> <span id="hm-test-r" style="font-size:12px"></span></div>
       </div>
       <div id="hm-top"><input id="hm-site" list="hm-sites" placeholder="발전소명 (일자별 기록 G열 이름)"><datalist id="hm-sites"></datalist><button id="hm-pagesite" title="왼쪽 화면에서 선택한 발전소 가져오기">← 화면</button><button class="pri" id="hm-run">매칭 시작</button><button id="hm-settle" title="이 발전소 손익정산 완료 표시">정산완료</button></div>
@@ -184,7 +191,12 @@
     $('#hm-pagesite').onclick = () => { const v = pageSite(); if (v) $('#hm-site').value = v; };
     $('#hm-gear').onclick = () => { const s = $('#hm-set'); s.style.display = s.style.display === 'none' ? 'grid' : 'none'; };
     $('#hm-url').value = store.get(LS_URL); $('#hm-key').value = store.get(LS_KEY);
-    $('#hm-save').onclick = () => { store.set(LS_URL, $('#hm-url').value.trim()); store.set(LS_KEY, $('#hm-key').value.trim()); $('#hm-test-r').textContent = '저장됨'; loadSites(); };
+    $('#hm-aikey').value = store.get(LS_AI); $('#hm-aimodel').value = store.get(LS_AIM);
+    $('#hm-save').onclick = () => {
+      store.set(LS_URL, $('#hm-url').value.trim()); store.set(LS_KEY, $('#hm-key').value.trim());
+      store.set(LS_AI, $('#hm-aikey').value.trim()); store.set(LS_AIM, $('#hm-aimodel').value.trim());
+      $('#hm-test-r').textContent = '저장됨'; loadSites();
+    };
     $('#hm-test').onclick = async () => {
       const r = $('#hm-test-r'); r.textContent = '확인 중…';
       try { await gs('ping'); r.textContent = '시트 ✔'; } catch (e) { r.textContent = '시트 ✖ ' + e.message; return; }
@@ -441,7 +453,12 @@
           try { const [again] = await ext({ action: 'readDocs', ids: [list[i].id] }, 60000); if (again && again.body) docs[i] = again; } catch (e) {}
         }
       }
-      let parsed = docs.map((doc, i) => doc.error ? null : parseDoc(list[i], doc, site)).filter(Boolean);
+      let parsed = docs.map((doc, i) => {
+        if (doc.error) return null;
+        const p = parseDoc(list[i], doc, site);
+        p.bodyExcerpt = (doc.body || '').slice(0, 1500);      // AI 검토에 보낼 본문 일부
+        return p;
+      }).filter(Boolean);
       // 본문에 이 현장이 실제로 없으면(전문검색 잡음) 제외
       parsed = parsed.filter(d => sitesIn(d.title + '\n' + (docs.find(x => x.id === d.id) || {}).body, site).some(h => h.site === site));
       log('이 현장 결의서 ' + parsed.length + '건');
@@ -598,6 +615,7 @@
       <div class="hm-tile warn"><b>${cnt(['check'])}</b><span>확인 필요</span></div>
       <div class="hm-tile"><b>${cnt(['pending', 'card', 'usd'])}</b><span>미승인 등</span></div></div>`;
     h += `<div id="hm-money"></div>`;
+    h += aiBar();
 
     const total = list => won(list.reduce((s, i) => s + (i.amount || 0), 0));
     const sec = (icon, title, sub, list, body) => list.length
@@ -638,6 +656,7 @@
     h += `<details class="hm-logd"><summary>진행 기록</summary><div class="hm-log" id="hm-log">${esc(logTxt)}</div></details>`;
     body.innerHTML = h;
     bindItems();
+    { const ab = $('#hm-ai-run'); if (ab) ab.onclick = aiToggle; }
     updateCount();
   }
 
@@ -664,7 +683,130 @@
       <label class="r1">${canCheck ? `<input type="checkbox" data-k="${it.key}" ${it.checked ? 'checked' : ''}>` : ''}<span class="ttl">${docLink(d)}</span><span class="amt">${won(it.amount || d.total)}</span></label>
       <div class="hm-kv"><span>발전소</span><span>${siteText(it)}</span><span>거래처</span><span>${esc(d.vendor || '?')}</span><span>결재</span><span>${apprText(d)}</span>
       ${d.bundle && it.kind !== 'check' ? `<span>결의 합계</span><span>${won(d.total)}${d.share ? ' · 이 현장 ' + won(d.share) : ''}</span>` : ''}</div>
-      ${extra}${att}${cmt}</div>`;
+      ${extra}${att}${cmt}${aiNote(it)}</div>`;
+  }
+
+  /* ===================== AI 검토 (선택 기능) =====================
+     애매한 항목만 Anthropic API로 보내 '같은 건인지' 참고 판정을 받음.
+     판정은 화면에 표시만 하고, 체크·반영은 절대 자동으로 바꾸지 않음. 키는 설정(⚙)에서 이 PC 브라우저에만 저장. */
+  const AI_ENDPOINT = 'https://api.anthropic.com/v1/messages';
+  const AI_SYSTEM = [
+    '당신은 태양광 발전소 자금 담당자를 돕는 검토자입니다.',
+    '한비로 지출결의서(결재 완료)와 일자별 자금 기록의 지출 행이 "같은 지출"인지 판단합니다.',
+    '판단 기준: 거래처, 적요(내용), 현장명, 첨부파일명, 금액, 날짜. 지급은 보통 결의서 완료일 이후에 나갑니다.',
+    '규칙:',
+    '- 금액이 같다는 이유만으로 같은 건이라고 하지 마세요. 거래처·적요·현장이 맞아야 합니다.',
+    '- 행의 G열(site)이 이미 다른 현장으로 지정돼 있고 적요·거래처가 결의서와 맞지 않으면 다른 건입니다.',
+    '- 날짜가 수개월 이상 차이 나면 특별한 사정이 없는 한 다른 건입니다.',
+    '- 확신이 없으면 unsure 로 답하세요. 추측해서 same 으로 하지 마세요.',
+    '입력 JSON의 items 는 결의서별 검토 대상(matchedRow=현재 연결된 행, candidates=같은 금액의 다른 후보 행)입니다.',
+    'orphans 는 결의서를 못 찾은 지출 행, unmatchedDocs 는 연결된 행이 없는 결의서입니다. 금액이 달라도 같은 지출로 보이는 짝이 있으면 pairs 로 알려주세요.',
+    '출력은 아래 JSON 하나만, 설명이나 코드블록 없이:',
+    '{"items":[{"id":"<item id>","verdict":"same|different|unsure","row":<실제 지급 행 번호 또는 null>,"reason":"한 문장"}],',
+    '"pairs":[{"row":<orphans의 행 번호>,"doc":"<unmatchedDocs의 id>","reason":"한 문장"}]}',
+  ].join('\n');
+  let aiAbort = null;
+
+  function buildAiPayload() {
+    const rows = (STATE.sd && STATE.sd.rows) || [];
+    const rb = r => ({ row: r.row, date: r.date, amount: r.amount, site: r.site || '', vendor: r.vendor || '', memo: r.memo || '' });
+    const db = (d, kind) => ({ title: d.title, vendor: d.vendor || '', completed: d.completed || d.drafted, total: d.total, share: d.share || null,
+      sites: d.sites, bundle: !!d.bundle, attachments: (d.attachments || []).slice(0, 5), kind });
+    const items = STATE.res.items.filter(i => ['split', 'setG', 'check', 'missing', 'missingBundle'].includes(i.kind)).slice(0, 20).map(it => {
+      const d = it.doc;
+      return { id: it.key, kind: it.kind, doc: Object.assign(db(d, it.kind), { body: (d.bodyExcerpt || '').slice(0, 1200) }),
+        matchedRow: it.row ? rb(it.row) : null,
+        candidates: rows.filter(r => r.inout !== '입금' && (r.amount === d.total || (d.share && r.amount === d.share)) && !(it.row && r.row === it.row.row)).slice(0, 5).map(rb) };
+    });
+    const orphans = STATE.res.orphan.slice(0, 25).map(rb);
+    const unmatchedDocs = STATE.res.items.filter(i => ['missing', 'missingBundle', 'card', 'usd'].includes(i.kind)).slice(0, 25)
+      .map(it => Object.assign({ id: it.key, amount: it.amount }, db(it.doc, it.kind)));
+    return { site: STATE.site, items, orphans, unmatchedDocs };
+  }
+
+  async function callClaude(key, payload, signal) {
+    let res;
+    try {
+      res = await fetch(AI_ENDPOINT, {
+        method: 'POST', signal,
+        headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+        body: JSON.stringify({ model: store.get(LS_AIM) || AI_MODEL, max_tokens: 4096, system: AI_SYSTEM, messages: [{ role: 'user', content: JSON.stringify(payload) }] }),
+      });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      throw new Error('API에 연결하지 못했습니다 (네트워크 또는 차단) — ' + (e && e.message || e));
+    }
+    let data = null; try { data = await res.json(); } catch (e) {}
+    if (!res.ok) {
+      const m = data && data.error && data.error.message || '';
+      if (res.status === 401) throw new Error('API 키가 올바르지 않습니다 (설정 ⚙에서 확인)');
+      if (res.status === 429) throw new Error('요청이 많아 잠시 막혔습니다. 잠시 후 다시 시도해 주세요');
+      throw new Error('API 오류 ' + res.status + (m ? ' — ' + m : ''));
+    }
+    return ((data && data.content) || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  }
+
+  // 응답 해석 — 우리가 보낸 id·행 번호에 해당하는 것만 받아들임
+  function parseAi(text, payload) {
+    const t = String(text || '').replace(/```json|```/g, '').trim();
+    const a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a < 0 || b < a) throw new Error('AI 응답을 읽지 못했습니다');
+    let j; try { j = JSON.parse(t.slice(a, b + 1)); } catch (e) { throw new Error('AI 응답 형식이 올바르지 않습니다'); }
+    const ids = new Set(payload.items.map(i => i.id)), orphanRows = new Set(payload.orphans.map(r => r.row)), docIds = new Set(payload.unmatchedDocs.map(d => d.id));
+    const items = {};
+    (j.items || []).forEach(x => {
+      if (!x || !ids.has(x.id) || !['same', 'different', 'unsure'].includes(x.verdict)) return;
+      items[x.id] = { verdict: x.verdict, row: Number(x.row) || null, reason: String(x.reason || '').slice(0, 200) };
+    });
+    const pairs = (j.pairs || []).filter(p => p && orphanRows.has(p.row) && docIds.has(p.doc)).map(p => ({ row: p.row, doc: p.doc, reason: String(p.reason || '').slice(0, 200) }));
+    return { items, pairs };
+  }
+
+  function aiToggle() { if (aiAbort) aiAbort.abort(); else aiReview(); }
+
+  async function aiReview() {
+    const st = STATE;
+    if (!st || aiAbort) return;
+    const key = store.get(LS_AI);
+    if (!key) { alert('설정(⚙)에서 Anthropic API 키를 먼저 저장해 주세요'); return; }
+    const payload = buildAiPayload();
+    if (!payload.items.length && !payload.orphans.length) { alert('AI 검토가 필요한 애매한 항목이 없습니다'); return; }
+    const kb = Math.max(1, Math.round(JSON.stringify(payload).length / 1000));
+    if (!confirm('애매한 결의서 ' + payload.items.length + '건 · 결의서 없는 지출 ' + payload.orphans.length + '건의 내용(거래처·금액·적요·결의서 본문 일부, 약 ' + kb + 'K자)을 Anthropic API로 보냅니다.\n계속할까요?')) return;
+    const ctl = aiAbort = new AbortController();
+    st.aiErr = ''; render();
+    const timer = setTimeout(() => ctl.abort(), 180000);
+    try { st.ai = parseAi(await callClaude(key, payload, ctl.signal), payload); }
+    catch (e) { st.aiErr = e && e.name === 'AbortError' ? 'AI 검토를 중단했습니다' : (e && e.message) || String(e); }
+    finally { clearTimeout(timer); aiAbort = null; if (STATE === st) render(); }
+  }
+
+  function aiBar() {
+    const ai = STATE.ai, busy = !!aiAbort;
+    let h = '<div id="hm-ai" class="hm-aibar"><button class="pri" id="hm-ai-run">' + (busy ? '⏹ AI 검토 중단' : '🤖 AI 검토') + '</button><span class="hm-aimsg">';
+    if (busy) h += 'Claude가 애매한 항목을 검토하는 중…';
+    else if (STATE.aiErr) h += '<span style="color:#c62828">✖ ' + esc(STATE.aiErr) + '</span>';
+    else if (ai) h += '검토 완료 · 참고용입니다. 체크는 직접 해 주세요 (자동으로 바뀌지 않음)';
+    else h += '애매한 항목만 Claude에게 확인합니다 · 체크는 자동으로 바뀌지 않음';
+    h += '</span>';
+    if (ai && ai.pairs.length) {
+      const rows = (STATE.sd && STATE.sd.rows) || [];
+      h += '<div class="hm-aipair"><b>🤖 금액이 달라도 같은 지출로 보이는 짝</b>' + ai.pairs.map(p => {
+        const it = item(p.doc), r = rows.find(x => x.row === p.row);
+        if (!it || !r) return '';
+        const diff = (it.amount || 0) !== r.amount ? ` <span class="hm-tag hm-o">금액 다름 ${won(it.amount)} ↔ ${won(r.amount)}</span>` : '';
+        return `<div class="hm-note ai mut">${docLink(it.doc, shortTitle(it.doc.title, []) || it.doc.title)} ↔ ${r.row}행 ${esc(r.date)} ${esc(r.memo || r.vendor || '')}${diff}<br>${esc(p.reason)}</div>`;
+      }).join('') + '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function aiNote(it) {
+    const v = STATE.ai && STATE.ai.items[it.key];
+    if (!v) return '';
+    const lab = { same: '같은 건으로 보임', different: '다른 건으로 보임', unsure: '판단 어려움' }[v.verdict];
+    const cls = { same: 'ok', different: 'bad', unsure: 'mut' }[v.verdict];
+    return `<div class="hm-note ai ${cls}">🤖 AI(참고): ${lab}${v.row ? ' · ' + v.row + '행' : ''}${v.reason ? ' — ' + esc(v.reason) : ''}</div>`;
   }
 
   function memoFor(site, d) { return site + ' ' + shortTitle(d.title, namesOf(site).concat(d.sites)); }
