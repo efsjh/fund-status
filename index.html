@@ -2042,6 +2042,31 @@ body.embed main{padding:20px 24px 32px}
     var L = S.le, g = function (id) { var el = $(id); return el ? el.value : ''; };
     L.f = { d: g('leD'), a: (/^\s*[-−]/.test(g('leA')) ? '-' : '') + g('leA').replace(/[^\d]/g, ''), v: g('leV').trim(), m: g('leM').trim(), site: g('leS').trim(), k: L.f.k };
   }
+  // 수정 저장: 화면에 먼저 반영하고 창을 바로 닫은 뒤 원본 시트 저장은 뒤에서 처리 (실패하면 되돌리고 창을 다시 엽니다)
+  function leFastSave(L, body) {
+    var nw = body['new'], snap = { from: L.from, kind: L.kind, e: JSON.parse(JSON.stringify(L.e)), site: L.site, f: L.f, isNew: L.isNew };
+    if (L.from === 'ledger') {
+      var row = (S.sheets.ledger || []).filter(function (x) { return x.r === L.e.r; })[0];
+      if (row) { row.kind = nw.kind; row.site = nw.site; row.date = nw.d; row.amt = nw.a; row.vendor = nw.v; row.memo = nw.m; }
+    } else { L.e.d = nw.d; L.e.a = nw.a; L.e.v = nw.v; L.e.m = nw.m; }
+    resetMatchCache(); S.leNames = null; S.mo.c = null;
+    closeLe(); render();
+    S.lePend = (S.lePend || 0) + 1;
+    toast('저장하는 중… 화면에는 먼저 반영했어요. 원본 시트에 쓰는 동안 잠시 기다려 주세요.');
+    var done = function () { S.lePend--; if (!S.lePend) { call('getFund', function (x) { S.fund = x; S.fundIdx = null; S.leNames = null; S.mo.c = null; }); call('getSheets', function (x) { S.sheets = x; resetMatchCache(); }); } };
+    S.leQ = (S.leQ || Promise.resolve()).then(function () {
+      return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(function (r) {
+        if (!r.ok) throw new Error(r.error || '알 수 없는 오류');
+        if (!r.result) throw new Error('Apps Script가 아직 예전 버전입니다. 새 코드로 배포해 주세요.');
+        toast(r.result.unchanged ? '바뀐 내용이 없습니다.' : '저장했습니다. 원본 일자별 기록에도 반영했어요.');
+        done();
+      });
+    }).catch(function (e) {
+      done();
+      toast('저장 실패: ' + ((e && e.message) || e) + ' — 화면을 원래대로 되돌렸어요.');
+      if (!S.le) { S.le = { from: snap.from, kind: snap.kind, e: snap.e, site: snap.site, f: snap.f, busy: false, msg: '저장 실패: ' + ((e && e.message) || e), del: false }; renderLe(); }
+    });
+  }
   function leSubmit(del) {
     var L = S.le; if (!L || L.busy) return;
     if (!del) {
@@ -2054,6 +2079,7 @@ body.embed main{padding:20px 24px 32px}
     L.busy = true; L.msg = ''; renderLe();
     var body = L.isNew ? { key: getKey(), action: 'addLedger' } : { key: getKey(), action: 'editLedger', sheet: L.kind, row: L.e.r, old: { site: L.site, d: L.e.d, a: L.e.a, v: L.e.v, m: L.e.m } };
     if (del) body.del = true; else body['new'] = { site: L.f.site, d: L.f.d, a: Number(L.f.a), v: L.f.v, m: L.f.m, kind: L.f.k || (L.kind === 'inc' ? '입금' : '지출') };
+    if (!L.isNew && !del && (L.from === 'ledger' || L.f.site === L.site)) { leFastSave(L, body); return; }
     fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); })
       .then(function (r) {
