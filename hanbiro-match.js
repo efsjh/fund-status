@@ -45,6 +45,7 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   /* ===================== 확장 프로그램 호출 ===================== */
+  let RUN = null;                // 실행 중인 매칭 { stop } — null이면 대기 중
   let extReady = !!document.documentElement.getAttribute('data-hsef-ext');
   window.addEventListener('message', e => { if (e.data && e.data.type === 'HSEF_EXT_READY') extReady = true; });
   function ext(payload, timeout) {
@@ -189,7 +190,7 @@
       try { await gs('ping'); r.textContent = '시트 ✔'; } catch (e) { r.textContent = '시트 ✖ ' + e.message; return; }
       try { await ext({ action: 'ping' }, 10000); r.textContent += ' / 확장 ✔'; } catch (e) { r.textContent += ' / 확장 ✖ ' + e.message; }
     };
-    $('#hm-run').onclick = () => runMatch($('#hm-site').value.trim());
+    $('#hm-run').onclick = () => { if (RUN) stopMatch(); else runMatch($('#hm-site').value.trim()); };
     const syncSettle = () => {
       const b = $('#hm-settle'); if (!b) return;
       const n = $('#hm-site').value.trim(), on = !!n && SETTLED.has(n);
@@ -204,7 +205,7 @@
     };
     $('#hm-site').addEventListener('input', syncSettle); $('#hm-site').addEventListener('change', syncSettle);
     setInterval(syncSettle, 1000); syncSettle();
-    $('#hm-site').addEventListener('keydown', e => { if (e.key === 'Enter') runMatch($('#hm-site').value.trim()); });
+    $('#hm-site').addEventListener('keydown', e => { if (e.key === 'Enter' && !RUN) runMatch($('#hm-site').value.trim()); });
     $('#hm-apply').onclick = applySelected;
     if (!store.get(LS_URL) || !store.get(LS_KEY)) $('#hm-set').style.display = 'grid';
   }
@@ -230,7 +231,7 @@
     clearInterval(watch);
     watch = setInterval(() => {
       const v = pageSite();
-      if (v && v !== lastPageSite) { lastPageSite = v; if (!$('#hm-run').disabled) $('#hm-site').value = v; }
+      if (v && v !== lastPageSite) { lastPageSite = v; if (!RUN) $('#hm-site').value = v; }
     }, 800);
     loadSites();
   }
@@ -379,12 +380,24 @@
 
   function log(msg) { const el = $('#hm-log'); if (el) { el.textContent += msg + '\n'; el.scrollTop = 1e9; } }
 
+  // 검색 중단: 한비로에서 이미 시작한 한 동작(검색 한 번 / 결의서 4건)은 끝난 뒤에 멈춤
+  function stopMatch() {
+    if (!RUN || RUN.stop) return;
+    RUN.stop = true;
+    const b = $('#hm-run'); if (b) { b.textContent = '중단 중…'; b.disabled = true; }
+    log('⏹ 중단 요청 — 진행 중인 한비로 동작이 끝나면 멈춥니다…');
+  }
+
   async function runMatch(site) {
+    if (RUN) return;
     if (!site) return alert('발전소명을 넣어 주세요');
     mount();
+    const run = RUN = { stop: false };
+    const chk = () => { if (run.stop) throw new Error('STOP'); };
     const body = $('#hm-body');
     body.innerHTML = '<div class="hm-log" id="hm-log"></div>';
-    $('#hm-apply').disabled = true; $('#hm-run').disabled = true;
+    $('#hm-apply').disabled = true;
+    { const b = $('#hm-run'); b.disabled = false; b.textContent = '⏹ 중단'; }
     try {
       await loadSites();
       const names = namesOf(site);
@@ -392,20 +405,31 @@
       const kw = site.length <= 1 ? site + ' 태양광발전소' : site;
       log('한비로에서 "' + kw + '" 검색 중…');
       const sr = await ext({ action: 'search', keyword: kw, maxPages: site.length <= 1 ? 15 : 5 });
+      chk();
       let list = sr.docs || [];
       log('검색 결과 ' + (sr.total || list.length) + '건 / 목록 ' + list.length + '건');
       if (site.length <= 1) list = list.filter(x => new RegExp('^' + site + '([ _]|태양광)').test(x.title));
       // 별칭으로도 검색 (2글자 이상)
       for (const n of names.filter(n => n !== site && n.length >= 2).slice(0, 3)) {
+        chk();
         try {
           const r2 = await ext({ action: 'search', keyword: n, maxPages: 3 });
           (r2.docs || []).forEach(x => { if (!list.some(y => y.id === x.id)) list.push(x); });
         } catch (e) { log('별칭 검색 실패: ' + n); }
       }
+      chk();
       if (list.length > MAX_READ) { log('결의서가 ' + list.length + '건이라 최근 ' + MAX_READ + '건만 읽습니다'); list = list.slice(0, MAX_READ); }
       // 2) 결의서 읽기
       log('결의서 ' + list.length + '건 읽는 중… (한비로 탭 화면이 바뀝니다)');
-      const docs = await ext({ action: 'readDocs', ids: list.map(x => x.id) }, 600000);
+      // 4건씩 나눠 읽으면서 사이사이 중단 여부를 확인 (한 번에 다 읽으면 중간에 멈출 수 없음)
+      const docs = [];
+      const allIds = list.map(x => x.id);
+      for (let i = 0; i < allIds.length; i += 4) {
+        chk();
+        const part = await ext({ action: 'readDocs', ids: allIds.slice(i, i + 4) }, 180000);
+        docs.push(...part);
+        if (allIds.length > 4) log('  … ' + Math.min(i + 4, allIds.length) + ' / ' + allIds.length + '건 읽음');
+      }
       const bad = (doc, i) => !doc.error && (!/[\d,]{5,}/.test(doc.body || '') || !/지급요청금액|지출결의액|합계금액|합\s?계/.test(doc.body || '') ||
         docs.some((o, j) => j !== i && o.body && o.body === doc.body));
       for (let round = 0; round < 2; round++) {
@@ -413,6 +437,7 @@
         if (!redo.length) break;
         log('제대로 못 읽은 결의서 ' + redo.length + '건 다시 읽는 중…');
         for (const i of redo) {
+          chk();
           try { const [again] = await ext({ action: 'readDocs', ids: [list[i].id] }, 60000); if (again && again.body) docs[i] = again; } catch (e) {}
         }
       }
@@ -423,8 +448,10 @@
       // 3) 시트 읽기
       const amounts = [];
       parsed.forEach(d => { if (d.total) amounts.push(d.total); Object.values(d.shares).forEach(a => amounts.push(a)); });
+      chk();
       log('일자별 기록·계산서 읽는 중…');
       const sd = await gs('siteData', { site, names, amounts });
+      chk();
       // 4) 대조
       const res = match(site, names, parsed, sd);
       // 5) 실제 지급 확인 (빠진 건만)
@@ -441,11 +468,16 @@
           if (pc.unavailable) log('전체일정표 _검색인덱스 탭이 없어 지급 확인을 건너뜁니다');
         } catch (e) { log('지급 확인 실패: ' + e.message); }
       }
+      chk();
       STATE = { site, names, docs: parsed, sd, res };
       render();
     } catch (e) {
-      log('✖ ' + e.message);
-    } finally { $('#hm-run').disabled = false; }
+      if (e && e.message === 'STOP') log('⏹ 검색을 중단했습니다. 결과는 반영되지 않았습니다.');
+      else log('✖ ' + e.message);
+    } finally {
+      RUN = null;
+      const b = $('#hm-run'); if (b) { b.disabled = false; b.textContent = '매칭 시작'; }
+    }
   }
 
   function guessDate(hit, doc) {
