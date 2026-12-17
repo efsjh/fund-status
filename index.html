@@ -217,6 +217,7 @@ body.embed main{padding:20px 24px 32px}
 .mot th{font-size:11.5px;font-weight:600;color:var(--sub2);background:#EEF2F6;padding:7px 10px;text-align:left;white-space:nowrap}
 .mot td{padding:6px 10px;border-top:1px solid var(--line2);white-space:nowrap}
 .mot .r,.mot th.r{text-align:right}
+.mo-x{border:1px solid #D5DBE3;background:#FFF;border-radius:6px;font-size:11px;color:var(--sub2);padding:2px 8px;cursor:pointer}.mo-x:hover{background:#FDECEC;color:var(--red);border-color:#F3B6B6}
 .mot tr[data-mom]{cursor:pointer}.mot tr[data-mom]:hover{background:#F6F8FA}
 .mot tr.mo-on{background:#EBF5E4!important;font-weight:700}
 .mot tr.mo-sub{background:#F4F6F8;color:var(--sub2);font-weight:600}
@@ -320,7 +321,7 @@ body.embed main{padding:20px 24px 32px}
     var d = e.data || {};
     if (d.type === 'fs-key' && typeof d.key === 'string' && d.key) { clearTimeout(keyWait); var first = !memKey; memKey = d.key; S.err = {}; if (first) { render(); load(); } }
   });
-  var PART = { getBonds: 'bonds', getFund: 'fund', getSheets: 'sheets', getSites: 'sites', getMatches: 'matches', getCommission: 'commission' };
+  var PART = { getBonds: 'bonds', getFund: 'fund', getSheets: 'sheets', getSites: 'sites', getMatches: 'matches', getCommission: 'commission', getPlan: 'plan' };
   function call(fn, cb) {
     var part = PART[fn];
     fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: getKey(), parts: [part] }) })
@@ -517,7 +518,7 @@ body.embed main{padding:20px 24px 32px}
         '</div>' +
       '</div></header>';
 
-    out += errBox('getBonds', 'ERP 채권관리') + errBox('getFund', '자금현황 시트');
+    out += errBox('getBonds', 'ERP 채권관리') + errBox('getFund', '자금현황 시트') + errBox('getPlan', 'HSEF 매출계획표 마진율');
     if (!S.bonds || !S.fund) return out + (S.err.getBonds || S.err.getFund ? '' : '<div class="card sec muted">ERP와 시트에서 최신 내용을 불러오는 중입니다…</div>');
     if (!sel) return out + '<div class="card sec muted">' + h(S.tab) + ' 목록에 발전소가 없습니다.</div>';
 
@@ -1827,6 +1828,24 @@ body.embed main{padding:20px 24px 32px}
     names.forEach(function (n) { var nk = norm(n); L.forEach(function (x) { if (norm(x.name) === nk) { var v = String(x[k] || '').trim(); if (v && out.indexOf(v) < 0) out.push(v); } }); });
     return out.join(', ');
   }
+  // 제외(숨김)한 발전소 — 이 브라우저에만 저장
+  function moHide() { try { return JSON.parse(localStorage.getItem('fs-mo-hide') || '{}'); } catch (e) { return {}; } }
+  function moHideSave(o) { try { localStorage.setItem('fs-mo-hide', JSON.stringify(o)); } catch (e) {} S.mo.c = null; }
+  // HSEF 구글시트 '매출계획표'의 마진률 (Apps Script 'plan' 파트) — 발전소명으로 이어 붙임
+  function planNum(v) { var t = String(v == null ? '' : v).replace(/[^0-9.\-]/g, ''); return t && t !== '-' && t !== '.' ? parseFloat(t) : null; }
+  function planIdx() {
+    if (!S.plan) return {};
+    if (S.planIdx && S.planIdx.src === S.plan) return S.planIdx.m;
+    var m = {};
+    ((S.plan && S.plan.rows) || []).forEach(function (x) { var k = norm(x.name); if (k) (m[k] = m[k] || []).push(x); });
+    S.planIdx = { src: S.plan, m: m }; return m;
+  }
+  function planOf(r) {
+    var L = planIdx()[norm(r.name)]; if (!L || !L.length) return null;
+    var yr = String(r.date || '').slice(0, 4), hit = L.filter(function (x) { return String(x.sheet || '').indexOf(yr) >= 0; })[0] || L[0];
+    var mg = planNum(hit.margin);
+    return mg == null ? null : { margin: mg, profit: planNum(hit.profit), rev: planNum(hit.rev) };
+  }
   function moRows() {
     var key = [S.bonds, S.fund, S.sheets, S.matches, S.sites], c = S.mo.c;
     if (c && c.k.every(function (x, i) { return x === key[i]; })) return c.rows;
@@ -1861,7 +1880,8 @@ body.embed main{padding:20px 24px 32px}
     var out = '<header style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px"><div style="display:flex;flex-direction:column;gap:6px"><span class="muted" style="display:flex;align-items:center;gap:10px">' + (EMBED ? '<button class="tab" data-mopage="site" style="min-height:28px;padding:0 12px;font-size:12.5px">◂ 현장별 자금현황</button>' : '월별 결산') + '</span><h1 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em">월별 결산</h1></div></header>';
     out += errBox('getBonds', 'ERP 채권관리') + errBox('getFund', '자금현황 시트');
     if (!S.bonds || !S.fund || !S.matches) return out + '<div class="card sec muted">ERP와 시트에서 최신 내용을 불러오는 중입니다…</div>';
-    var all = moRows(), y = S.mo.y, mo = S.mo.m;
+    if (!S.plan && !S.planBusy && !S.err.getPlan) { S.planBusy = 1; call('getPlan', function (r) { S.plan = r; S.planBusy = 0; S.planIdx = null; }); }
+    var hid = moHide(), allRows = moRows(), all = allRows.filter(function (r) { return !hid[r.id]; }), y = S.mo.y, mo = S.mo.m;
     var years = {}; all.forEach(function (r) { years[r.date.slice(0, 4)] = 1; }); years[String(y)] = 1;
     var yOpts = Object.keys(years).sort().reverse().map(function (v) { return '<option value="' + v + '"' + (+v === y ? ' selected' : '') + '>' + v + '년</option>'; }).join('');
     var mOpts = ''; for (var i = 1; i <= 12; i++) mOpts += '<option value="' + i + '"' + (i === mo ? ' selected' : '') + '>' + i + '월</option>';
@@ -1889,16 +1909,24 @@ body.embed main{padding:20px 24px 32px}
     var annual = '<section class="card sec mo"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h2 style="display:flex;align-items:center;gap:8px"><button class="mo-fold" data-mofold="1" aria-expanded="' + !fold + '" title="' + (fold ? '펼치기' : '접기') + '" style="width:26px;height:26px;border:1px solid #C9D2DE;border-radius:7px;background:#FFF;cursor:pointer;font-size:12px;color:var(--sub2)">' + (fold ? '▸' : '▾') + '</button>연간 월별 현황' + (fold ? ' <span class="muted" style="font-weight:400;font-size:12px">' + y + '년 합계 ' + fmt(moSum(yr).rev) + ' · 손익 ' + fmt(moSum(yr).profit) + '</span>' : '') + '</h2>' + (fold ? '' : '<span class="muted" style="font-size:12px">월 기준: 사용전검사일 · 줄을 누르면 아래 발전소별 표가 바뀌어요' + (noSite ? ' · 시트 내역 없는 ' + noSite + '곳은 비용 0원' : '') + '</span>') + '</div>' + (fold ? '' : '<div class="scroll"><table class="mot" style="min-width:880px"><thead><tr><th style="width:150px">구분</th><th class="r">매출액</th><th class="r">용량(kW)</th><th class="r">기자재</th><th class="r">하도급</th><th class="r">한전시설부담금</th><th class="r">기타</th><th class="r">손익</th><th class="r" style="width:80px">손익률</th></tr></thead><tbody>' + body + '</tbody></table></div><span class="muted" style="font-size:12px">기자재=모듈·인버터 · 하도급=하도급+구조물대 · 한전시설부담금=한전선로비 · 기타=구조검토·설계감리+영업비+보험료기타</span>') + '</section>';
 
     var ML = yr.filter(function (r) { return +r.date.slice(5, 7) === mo; }), MT = moSum(ML), vend = moVend();
+    var planTd = function (r) {
+      var pl = planOf(r), erpPct = r.rev ? r.profit / r.rev * 100 : null;
+      if (!S.plan) return td('<span class="muted">' + (S.err.getPlan ? '—' : '…') + '</span>');
+      if (!pl) return td('<span class="muted">없음</span>') + td('');
+      var df = erpPct == null ? null : erpPct - pl.margin, big = df != null && Math.abs(df) >= 1;
+      return td(pl.margin.toFixed(2) + '%') + td(df == null ? '—' : (df > 0 ? '+' : '') + df.toFixed(2) + '%p', big ? ';font-weight:700;color:' + (df < 0 ? 'var(--red)' : 'var(--blue)') : ';color:var(--sub2)');
+    };
     var drows = ML.map(function (r, i) {
       return '<tr><td class="num">' + (i + 1) + '</td><td><a href="#" data-mgo="' + h(r.id) + '" style="color:var(--blue);font-weight:600;text-decoration:none">' + h(r.name) + '</a>' + (r.noSite ? ' <span class="chip c-none" style="font-size:10.5px;padding:1px 7px">시트 없음</span>' : '') + '</td>' +
         '<td class="num">' + dot(r.date) + (r.planned ? ' <span style="color:var(--red);font-size:11px">예정</span>' : '') + '</td>' +
         '<td>' + h(r.branch) + '</td><td>' + (r.vendor ? h(r.vendor) : RO ? h(vend[r.id] || '') : '<input class="mov" data-mvid="' + h(r.id) + '" value="' + h(vend[r.id] || '') + '" placeholder="담당업체" maxlength="20">') + '</td>' +
-        td(r.cap ? r.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) : '—') + td(fmt(r.rev)) + td(fmt(r.cost)) + td(fmt(r.profit), neg(r.profit) + ';font-weight:600') + td(pc(r.profit, r.rev), neg(r.profit)) + '</tr>';
+        td(r.cap ? r.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 }) : '—') + td(fmt(r.rev)) + td(fmt(r.cost)) + td(fmt(r.profit), neg(r.profit) + ';font-weight:600') + td(pc(r.profit, r.rev), neg(r.profit)) + planTd(r) + (RO ? '' : '<td><button class="mo-x" data-mohide="' + h(r.id) + '" title="월별 결산에서 제외 (이 브라우저에만 저장)" aria-label="' + h(r.name) + ' 제외">제외</button></td>') + '</tr>';
     }).join('');
-    var detail = '<section class="card sec mo"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h2>' + mo + '월 발전소별 현황</h2><span class="muted" style="font-size:12px">발전소명을 누르면 현장별 자금현황으로 이동</span></div><div class="scroll"><table class="mot" style="min-width:820px"><thead><tr><th style="width:44px">No</th><th>발전소명</th><th style="width:120px">사용전검사일</th><th style="width:100px">영업지사</th><th style="width:150px">담당업체</th><th class="r">용량(kW)</th><th class="r">매출액</th><th class="r">비용합계</th><th class="r">손익</th><th class="r" style="width:80px">손익률</th></tr></thead><tbody>' +
-      (drows || '<tr><td colspan="10" class="muted" style="padding:20px 8px">' + y + '년 ' + mo + '월에 사용전검사일이 있는 발전소가 없습니다.</td></tr>') +
-      (ML.length ? '<tr class="mo-tot"><td colspan="5">합계 ' + MT.n + '곳</td>' + td(MT.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 })) + td(fmt(MT.rev)) + td(fmt(MT.cost)) + td(fmt(MT.profit), neg(MT.profit) + ';font-weight:700') + td(pc(MT.profit, MT.rev), neg(MT.profit)) + '</tr>' : '') +
-      '</tbody></table></div></section>';
+    var hidL = allRows.filter(function (r) { return hid[r.id]; }), hidBox = hidL.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px"><span class="muted">제외한 발전소 ' + hidL.length + '곳 (합계·연간 현황에서도 빠져 있어요)</span>' + hidL.map(function (r) { return '<span class="chip" style="background:#F1F3F6;color:var(--sub2);display:inline-flex;gap:4px;align-items:center">' + h(r.name) + (RO ? '' : '<button class="mx" data-morestore="' + h(r.id) + '" aria-label="' + h(r.name) + ' 다시 포함" title="다시 포함">↺</button>') + '</span>'; }).join('') + '</div>' : '';
+    var detail = '<section class="card sec mo"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h2>' + mo + '월 발전소별 현황</h2><span class="muted" style="font-size:12px">발전소명을 누르면 현장별 자금현황으로 이동</span></div><div class="scroll"><table class="mot" style="min-width:1000px"><thead><tr><th style="width:44px">No</th><th>발전소명</th><th style="width:120px">사용전검사일</th><th style="width:100px">영업지사</th><th style="width:150px">담당업체</th><th class="r">용량(kW)</th><th class="r">매출액</th><th class="r">비용합계</th><th class="r">손익</th><th class="r" style="width:80px">손익률(ERP)</th><th class="r" style="width:90px" title="HSEF 구글시트 매출계획표의 마진률(가계산)">HSEF 마진율</th><th class="r" style="width:84px" title="ERP 손익률 − HSEF 마진율">차이</th>' + (RO ? '' : '<th style="width:56px"></th>') + '</tr></thead><tbody>' +
+      (drows || '<tr><td colspan="13" class="muted" style="padding:20px 8px">' + y + '년 ' + mo + '월에 사용전검사일이 있는 발전소가 없습니다.</td></tr>') +
+      (ML.length ? '<tr class="mo-tot"><td colspan="5">합계 ' + MT.n + '곳</td>' + td(MT.cap.toLocaleString('ko-KR', { maximumFractionDigits: 3 })) + td(fmt(MT.rev)) + td(fmt(MT.cost)) + td(fmt(MT.profit), neg(MT.profit) + ';font-weight:700') + td(pc(MT.profit, MT.rev), neg(MT.profit)) + '<td></td><td></td>' + (RO ? '' : '<td></td>') + '</tr>' : '') +
+      '</tbody></table></div>' + hidBox + '</section>';
 
     var ctl = '<div style="display:flex;gap:8px;flex-wrap:wrap"><label class="field"><span>연도</span><select class="sel" id="moY">' + yOpts + '</select></label><label class="field"><span>월</span><select class="sel" id="moM">' + mOpts + '</select></label></div>';
     return out.replace('</div></header>', '</div>' + ctl.replace(/\$/g, '$$$$') + '</header>') + annual + detail;
@@ -1913,6 +1941,8 @@ body.embed main{padding:20px 24px 32px}
     }
   });
   document.addEventListener('click', function (e) {
+    var hb = e.target.closest && e.target.closest('[data-mohide],[data-morestore]');
+    if (hb) { var hh = moHide(); if (hb.dataset.mohide) hh[hb.dataset.mohide] = 1; else delete hh[hb.dataset.morestore]; moHideSave(hh); var y1 = window.scrollY; render(); window.scrollTo(0, y1); return; }
     var fb = e.target.closest && e.target.closest('[data-mofold]');
     if (fb) { S.mo.fold = !S.mo.fold; var y0 = window.scrollY; render(); window.scrollTo(0, y0); return; }
     var pg = e.target.closest && e.target.closest('[data-mopage]');
