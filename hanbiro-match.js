@@ -137,9 +137,7 @@
   .hm-addr{display:grid;grid-template-columns:118px 84px 1fr 92px;gap:6px} .hm-addr.h{color:var(--hm-mut);font-size:11.5px;margin-bottom:2px}
   #hm-panel .hm-add input{width:100%;padding:4px 6px;font-size:12.5px;background:var(--hm-bg)}
   #hm-panel .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .hm-note{margin-top:6px;font-size:12.5px;color:var(--hm-warn)} .hm-note.ok{color:var(--hm-ok)} .hm-note.mut{color:var(--hm-mut)} .hm-note.bad{color:#c62828;font-weight:600} .hm-note.ai{border-left:3px solid currentColor;padding-left:8px}
-  .hm-aibar{margin:8px 0;padding:8px 10px;border:1px dashed var(--hm-line);border-radius:8px;font-size:12.5px} .hm-aibar .hm-aimsg{color:var(--hm-mut);margin-left:6px}
-  .hm-aibar textarea{width:100%;box-sizing:border-box;font:12px/1.4 monospace;padding:6px;border:1px solid var(--hm-line);border-radius:6px;background:var(--hm-soft);color:var(--hm-fg)} .hm-aipair{margin-top:6px;padding-top:6px;border-top:1px solid var(--hm-line)}
+  .hm-note{margin-top:6px;font-size:12.5px;color:var(--hm-warn)} .hm-note.ok{color:var(--hm-ok)} .hm-note.mut{color:var(--hm-mut)} .hm-note.bad{color:#c62828;font-weight:600}
   .hm-tb{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:4px}
   .hm-tb th{font-weight:400;color:var(--hm-mut);text-align:left;font-size:12px;border-bottom:1px solid var(--hm-line);padding:4px}
   .hm-tb td{padding:6px 4px;border-bottom:1px solid var(--hm-line);vertical-align:top} .hm-tb .s{color:var(--hm-mut);font-size:12px}
@@ -290,8 +288,26 @@
     ALIASES.forEach(a => { if (a.site === site) out.add(a.alias); });
     const m = /^(.+?)(\d+)~(\d+)호$/.exec(site);            // 김씨1~6호 → 김씨1-6호, 김씨 1~6호
     if (m) { out.add(m[1] + m[2] + '-' + m[3] + '호'); out.add(m[1] + ' ' + m[2] + '~' + m[3] + '호'); }
+    const m2 = /^(.+?)(\d+)-(\d+)호$/.exec(site);           // 김씨1-6호 → 김씨1~6호, 김씨 1-6호 (반대 방향도)
+    if (m2) { out.add(m2[1] + m2[2] + '~' + m2[3] + '호'); out.add(m2[1] + ' ' + m2[2] + '-' + m2[3] + '호'); out.add(m2[1] + ' ' + m2[2] + '~' + m2[3] + '호'); }
     return [...out].filter(n => n.length >= 2 || n === site);
   }
+  // 같은 현장으로 보는 이름들: 1-3호 ↔ 1~3호 표기 차이, 그리고 1~3호면 1호·2호·3호도 같은 현장
+  const canonSite = n => String(n || '').replace(/\s+/g, '').replace(/(\d+)[-~](\d+)호/g, '$1~$2호');
+  function groupNames(site) {
+    const out = new Set([site]);
+    const m = /^(.+?)\s?(\d+)\s?[~-]\s?(\d+)호$/.exec(site);
+    if (m) {
+      const a = +m[2], b = +m[3];
+      ['~', '-'].forEach(sep => { out.add(m[1] + a + sep + b + '호'); out.add(m[1] + ' ' + a + sep + b + '호'); });
+      if (b >= a && b - a <= 12) for (let i = a; i <= b; i++) out.add(m[1] + i + '호');
+    }
+    SITES.forEach(x => { if (canonSite(x) === canonSite(site)) out.add(x); });
+    return [...out];
+  }
+  let GROUP = new Set();          // 이번 검토에서 '같은 현장'으로 보는 G열 이름들 (대상 현장 포함)
+  let ASSUME = false;             // 선택한 결의서는 모두 이 현장 것으로 봄
+  const inGroup = (x, target) => x === target || GROUP.has(x) || (target && canonSite(x) === canonSite(target));
   // 글자 안에서 이름 찾기 (한 글자 이름은 앞뒤가 한글이 아닐 때만)
   // strict: 다른 현장 찾을 때 — 앞이 한글이면 안 됨(김지현→지현 X), 뒤가 한글이면 태양광·발전소·호만 허용(태양광→태양 X)
   function findName(text, name, strict) {
@@ -313,7 +329,8 @@
       if (best >= 0) hits.push({ site, idx: best });
     });
     // 긴 이름에 포함되는 짧은 이름 제거 (예: '경도'가 '경도외'에, '한빛'이 '한빛1~3호'에)
-    return hits.filter(h => !hits.some(o => o !== h && o.site.length > h.site.length && o.site.indexOf(h.site) >= 0 && Math.abs(o.idx - h.idx) < 3))
+    const uniq = hits.filter((h, i) => hits.findIndex(o => canonSite(o.site) === canonSite(h.site) && (o.site === target || !hits.some(z => z.site === target && canonSite(z.site) === canonSite(h.site)))) === i);
+    return uniq.filter(h => !uniq.some(o => o !== h && o.site.length > h.site.length && o.site.indexOf(h.site) >= 0 && Math.abs(o.idx - h.idx) < 3))
       .sort((a, b) => a.idx - b.idx);
   }
   function amountsIn(seg) {
@@ -361,11 +378,12 @@
       d.completed = a > b ? a : b;
     }
     const found = sitesIn(all, target);
-    d.sites = found.map(f => f.site);
+    const toT = x => inGroup(x, target) ? target : x;         // 같은 현장의 다른 표기는 대상 현장으로 접음
+    d.sites = [...new Set(found.map(f => toT(f.site)))];
     if (!d.sites.includes(target)) d.sites.unshift(target);
     // 결의서 제목에 이 현장만 있으면(다른 현장·'외 n건'·쉼표 나열 없음) 한 현장 건으로 봄
     const ttl = d.title || '';
-    const tSites = sitesIn(ttl, target).map(f => f.site);
+    const tSites = [...new Set(sitesIn(ttl, target).map(f => toT(f.site)))];
     const titleSingle = tSites.includes(target) && tSites.length === 1 && !/외\s?\d+\s?건|[,，·]/.test(ttl);
     if (titleSingle) d.sites = [target];
     d.titleHasTarget = tSites.includes(target);
@@ -384,7 +402,7 @@
     allSites.forEach(site => namesOf(site).forEach(n => {
       if (n.length < 2 && n !== site) return;
       let from = 0, i;
-      while ((i = findName(body.slice(from), n, site !== target)) >= 0) { occ.push({ site, idx: from + i, len: n.length }); from += i + n.length; }
+      while ((i = findName(body.slice(from), n, !inGroup(site, target))) >= 0) { occ.push({ site: toT(site), idx: from + i, len: n.length }); from += i + n.length; }
     }));
     occ.sort((a, b) => a.idx - b.idx || b.len - a.len);
     const stops = []; let mm; const reStop = /합\s?계|합계금액|첨부서류|비\s?고/g;
@@ -400,6 +418,15 @@
       }
       if (am.length === 1 && end - o.idx < 80) d.shares[o.site] = am[0];
     });
+    // 다른 현장 금액이 모두 읽혔으면 이 현장 몫 = 합계 − 다른 현장 합 (합계와 안 맞을 때 · 못 읽었을 때)
+    {
+      const others = d.sites.filter(x => x !== target);
+      const sumAll = d.sites.reduce((t, x) => t + (d.shares[x] || 0), 0);
+      if (d.total && others.length && others.every(x => d.shares[x]) && (!d.shares[target] || sumAll !== d.total)) {
+        const rest = d.total - others.reduce((t, x) => t + d.shares[x], 0);
+        if (rest > 0) { d.shares[target] = rest; d.shareDerived = true; }
+      }
+    }
     d.share = d.shares[target] != null ? d.shares[target] : null;
     const sum = d.sites.reduce((s, x) => s + (d.shares[x] || 0), 0);
     d.bundleOK = d.sites.every(x => d.shares[x]) && d.total > 0 && sum === d.total;
@@ -483,7 +510,7 @@
       if (site.length <= 1 && !custom.length) list = list.filter(x => new RegExp('^' + site + '([ _]|태양광)').test(x.title));
       list.sort((a, b) => String(b.completed || b.drafted || '').localeCompare(String(a.completed || a.drafted || '')));
       log('찾은 결의서 ' + list.length + '건');
-      SEL = { site, names, custom: custom.length > 0, scope, list, checked: new Set(list.map(x => String(x.id))), logTxt: '' };
+      SEL = { site, names, custom: custom.length > 0, scope, list, checked: new Set(list.map(x => String(x.id))), logTxt: '', assume: scope !== 'all' };
       showPick();
     } catch (e) {
       if (e && e.message === 'STOP') log('⏹ 검색을 중단했습니다.');
@@ -505,7 +532,8 @@
     const meta = d => [d.completed ? '완료 ' + d.completed : '', d.drafted ? '기안 ' + d.drafted : '', d.current ? esc(d.current) : '', d.docNo ? esc(d.docNo) : ''].filter(Boolean).join(' · ');
     let h = '<div class="hm-pickbar"><span class="cnt" id="hm-pcnt"></span><button id="hm-pall">전체 선택</button><button id="hm-pnone">전체 해제</button>' +
       '<button id="hm-ptitle" title="제목에 검색어가 있는 것만 선택">제목에 있는 것만</button>' +
-      '<button class="pri" id="hm-review">② 선택한 것만 검토</button></div>';
+      '<button class="pri" id="hm-review">② 선택한 것만 검토</button>' +
+      `<label style="width:100%;font-size:12.5px;cursor:pointer"><input type="checkbox" id="hm-assume"${SEL.assume ? ' checked' : ''}> 선택한 결의서는 모두 이 현장(${esc(site)}) 것으로 보고 검토 <span style="color:var(--hm-mut)">· 제목의 발전소명이 달라도 확인 필요로 빼지 않음</span></label></div>`;
     if (!list.length) {
       h += '<div class="hm-warnbar">검색 결과가 없습니다. 검색 범위를 바꾸거나 검색어를 직접 넣어 다시 찾아 보세요.</div>';
     }
@@ -530,6 +558,7 @@
     $('#hm-pnone').onclick = () => setAll(() => false);
     $('#hm-ptitle').onclick = () => setAll(pk => titleHit(list.find(d => String(d.id) === pk)));
     $('#hm-review').onclick = runReview;
+    $('#hm-assume').onchange = e => { SEL.assume = e.target.checked; };
     $('#hm-apply').disabled = true;
     upd();
   }
@@ -539,8 +568,11 @@
     if (RUN || !SEL) return;
     const picked = SEL.list.filter(x => SEL.checked.has(String(x.id)));
     if (!picked.length) return;
-    const { site, names } = SEL;
-    const partial = { n: picked.length, total: SEL.list.length };
+    const { site } = SEL;
+    GROUP = new Set(groupNames(site));
+    ASSUME = !!SEL.assume;
+    const names = [...new Set([...GROUP].flatMap(g => namesOf(g)))];          // 이름 표기·호수 변형까지 모두 (일자별 기록 조회·적요 비교에 씀)
+    const partial = { n: picked.length, total: SEL.list.length, assume: ASSUME };
     const run = RUN = { stop: false };
     const chk = () => { if (run.stop) throw new Error('STOP'); };
     const body = $('#hm-body');
@@ -551,6 +583,7 @@
     { const b = $('#hm-run'); b.disabled = false; b.textContent = '⏹ 중단'; }
     try {
       let list = picked;
+      log('같은 현장으로 보는 이름: ' + [...GROUP].join(', ') + (ASSUME ? ' · 선택한 결의서는 이 현장 것으로 봄' : ''));
       if (list.length > MAX_READ) { log('선택한 결의서가 ' + list.length + '건이라 최근 ' + MAX_READ + '건만 읽습니다'); list = list.slice(0, MAX_READ); }
       // 2) 결의서 읽기
       log('결의서 ' + list.length + '건 읽는 중… (한비로 탭 화면이 바뀝니다)');
@@ -577,11 +610,11 @@
       let parsed = docs.map((doc, i) => {
         if (doc.error) return null;
         const p = parseDoc(list[i], doc, site);
-        p.bodyExcerpt = (doc.body || '').slice(0, 1500);      // AI 검토에 보낼 본문 일부
+        p.bodyExcerpt = (doc.body || '').slice(0, 1500);      // 진단 복사에 쓸 본문 일부
         return p;
       }).filter(Boolean);
       // 본문에 이 현장이 실제로 없으면(전문검색 잡음) 제외 — 검색어를 직접 넣은 경우엔 사용자가 고른 대로 둠
-      if (!SEL.custom) parsed = parsed.filter(d => sitesIn(d.title + '\n' + (docs.find(x => x.id === d.id) || {}).body, site).some(h => h.site === site));
+      if (!SEL.custom && !SEL.assume) parsed = parsed.filter(d => sitesIn(d.title + '\n' + (docs.find(x => x.id === d.id) || {}).body, site).some(h => h.site === site));
       log('이 현장 결의서 ' + parsed.length + '건');
       // 3) 시트 읽기
       const amounts = [];
@@ -634,12 +667,21 @@
     const used = new Set();
     const items = [];
     const hasName = r => names.some(n => findName(r.memo, n) >= 0);
+    const inG = r => r.site === site || GROUP.has(r.site) || canonSite(r.site) === canonSite(site);   // 같은 현장으로 보는 G열
+    const subsetSum = (list, goal) => {
+      const a = list.slice(0, 14); let best = null;
+      for (let mask = 1; mask < (1 << a.length); mask++) {
+        let t = 0, c = 0; for (let i = 0; i < a.length; i++) if (mask >> i & 1) { t += a[i].amount; c++; }
+        if (t === goal && c >= 2 && (!best || c < best.length)) best = a.filter((_, i) => mask >> i & 1);
+      }
+      return best;
+    };
     const add = it => { it.key = 'k' + items.length; items.push(it); return it; };
 
     docs.forEach(d => {
       const base = { doc: d };
       // 제목에 다른 발전소만 있고 이 현장은 없음 → 현장명 잘못 썼거나 참조 잘못 걸림
-      if (!d.titleHasTarget && d.titleOther.length) return add(Object.assign(base, { kind: 'check', amount: d.total }));
+      if (!ASSUME && !d.titleHasTarget && d.titleOther.length) return add(Object.assign(base, { kind: 'check', amount: d.total }));
       if (d.card) return add(Object.assign(base, { kind: 'card', amount: d.share || d.total }));
       if (!d.approved) return add(Object.assign(base, { kind: 'pending', amount: d.share || d.total }));
       if (d.usd && !d.total) return add(Object.assign(base, { kind: 'usd', amount: 0 }));
@@ -650,20 +692,27 @@
       if (amt) {
         const cand = rows.filter(r => !used.has(r.row) && r.inout !== '입금' && r.amount === amt);
         // 금액·현장이 같아도 날짜가 너무 멀면 다른 건 (날짜 없는 줄은 예전처럼 통과)
-        const okRow = nearest(cand.filter(r => r.site === site && !(gap(r) > OK_WINDOW)));
+        const okRow = nearest(cand.filter(r => inG(r) && !(gap(r) > OK_WINDOW)));
         if (okRow) { used.add(okRow.row); return add(Object.assign(base, { kind: 'ok', amount: amt, row: okRow })); }
         // 적요에 현장명이 있어도 날짜가 가까워야 같은 건
         const named = nearest(cand.filter(r => hasName(r) && gap(r) <= DATE_WINDOW));
         if (named) { used.add(named.row); return add(Object.assign(base, { kind: 'setG', amount: amt, row: named, checked: true })); }
         const near = nearest(cand.filter(r => (r.site === 'X' || r.site === 'x' || !r.site) && gap(r) <= DATE_WINDOW));
         if (near) { used.add(near.row); return add(Object.assign(base, { kind: 'setG', amount: amt, row: near, checked: false, weak: true })); }
+        // 한 번에 나간 금액이 일자별 기록에는 여러 줄로 쪼개져 있는 경우 (같은 거래처 줄들의 합이 같음)
+        const pool = rows.filter(r => !used.has(r.row) && r.inout !== '입금' && r.amount < amt && (inG(r) || hasName(r)) && gap(r) <= DATE_WINDOW);
+        const byV = {}; pool.forEach(r => { const k = (r.vendor || '').trim(); (byV[k] = byV[k] || []).push(r); });
+        for (const list of Object.values(byV)) {
+          const sub = subsetSum(list, amt);
+          if (sub) { sub.forEach(r => used.add(r.row)); return add(Object.assign(base, { kind: 'ok', amount: amt, row: sub[0], rows: sub })); }
+        }
       }
       if (d.bundle) {
         // 묶음: 합계가 같고 + 날짜가 가깝고 + G열이 비었거나 X이거나 이 결의서에 적힌 현장일 때만 같은 줄로 봄
         // (G열이 다른 현장으로 이미 지정된 줄은 금액이 같아도 다른 지출)
         const bRow = nearest(rows.filter(r => !used.has(r.row) && r.inout !== '입금' && r.amount === d.total
           && gap(r) <= DATE_WINDOW
-          && (!r.site || r.site === 'X' || r.site === 'x' || r.site === site || (d.sites || []).includes(r.site))));
+          && (!r.site || r.site === 'X' || r.site === 'x' || inG(r) || (d.sites || []).includes(r.site))));
         if (bRow) {
           used.add(bRow.row);
           const parts = d.sites.map(s => ({ site: s, amount: d.shares[s] || 0 }));
@@ -677,11 +726,11 @@
     });
 
     // 결의서와 안 맞은 이 현장 지출 줄
-    const orphan = rows.filter(r => r.site === site && r.inout !== '입금' && !used.has(r.row));
+    const orphan = rows.filter(r => inG(r) && r.inout !== '입금' && !used.has(r.row));
     // 같은 현장·같은 금액 두 줄 이상 → 중복 의심
     const dup = [];
     const bySig = {};
-    rows.filter(r => r.site === site && r.inout !== '입금').forEach(r => { const k = r.amount; (bySig[k] = bySig[k] || []).push(r); });
+    rows.filter(r => inG(r) && r.inout !== '입금').forEach(r => { const k = r.amount; (bySig[k] = bySig[k] || []).push(r); });
     const stage = r => ((r.memo || '').match(/계약금|선급금|중도금|기성|잔금|1차|2차|3차/) || [''])[0];
     Object.values(bySig).forEach(g => {
       if (g.length < 2 || g[0].amount < 100000) return;
@@ -690,8 +739,8 @@
       dup.push(g);
     });
 
-    const inc = rows.filter(r => r.site === site && r.inout === '입금').reduce((s, r) => s + r.amount, 0);
-    const exp = rows.filter(r => r.site === site && r.inout !== '입금').reduce((s, r) => s + r.amount, 0);
+    const inc = rows.filter(r => inG(r) && r.inout === '입금').reduce((s, r) => s + r.amount, 0);
+    const exp = rows.filter(r => inG(r) && r.inout !== '입금').reduce((s, r) => s + r.amount, 0);
     const inv = (sd.invoices || []).reduce((s, r) => s + (r.amount || 0), 0);
     return { items, orphan, dup, inc, exp, inv };
   }
@@ -717,7 +766,7 @@
     const d = it.doc;
     if (it.kind === 'check') return `<b>${esc(d.titleOther.join(', '))}</b> <span class="hm-tag hm-o">제목 ≠ ${esc(STATE.site)}</span>`;
     if (d.titleHasTarget) return `${esc(STATE.site)} <span class="hm-tag hm-g">제목 일치</span>`;
-    if (d.bundle) return `${esc(d.sites.join(', '))} <span class="hm-tag hm-n">${d.sites.length}현장 묶음 · 제목에 발전소 없음</span>`;
+    if (d.bundle) return `${esc(d.sites.join(', '))} <span class="hm-tag hm-n">${d.sites.length}현장 묶음 · 제목에 발전소 없음</span>${d.shareDerived ? ' <span class="hm-tag hm-g">몫 = 합계 − 다른 현장</span>' : ''}`;
     return `${esc(STATE.site)} <span class="hm-tag hm-n">본문 기준</span>`;
   }
 
@@ -743,7 +792,6 @@
       if (pt && pt.n < pt.total) h += `<div class="hm-warnbar">목록 ${pt.total}건 중 ${pt.n}건만 검토했습니다. 아래 <b>'결의서를 못 찾은 지출'</b>은 고르지 않은 결의서와 짝일 수 있으니 참고만 하세요.</div>`;
     }
     h += `<div id="hm-money"></div>`;
-    h += aiBar();
 
     const total = list => won(list.reduce((s, i) => s + (i.amount || 0), 0));
     const sec = (icon, title, sub, list, body) => list.length
@@ -777,7 +825,7 @@
       `<table class="hm-tb"><tr><th>결재</th><th>내용 · 거래처</th><th class="n">금액</th><th class="n">행</th></tr>` + oks.map(it => {
         const d = it.doc;
         return `<tr><td>${esc(sd6(d.completed || d.drafted))}</td><td>${docLink(d, shortTitle(d.title, namesOf(site)) || d.title)}${d.bundle ? ` <span class="hm-tag hm-n">${d.sites.length}현장 묶음</span>` : ''}
-          <div class="s">${esc(d.vendor)}${d.bundle ? ' · 전체 ' + won(d.total) + ' 중 ' + esc(site) + ' 몫' : ''}</div></td><td class="n">${won(it.amount)}</td><td class="n">${it.row.row}</td></tr>`;
+          <div class="s">${esc(d.vendor)}${d.bundle ? ' · 전체 ' + won(d.total) + ' 중 ' + esc(site) + ' 몫' : ''}</div></td><td class="n">${won(it.amount)}</td><td class="n">${it.rows ? it.rows.map(r => r.row).join(', ') : it.row.row}</td></tr>`;
       }).join('') + `</table>`);
 
     h += `<div id="hm-pl"></div>`;
@@ -785,12 +833,6 @@
     body.innerHTML = h;
     bindItems();
     { const bk = $('#hm-back'); if (bk) bk.onclick = () => { if (RUN) return; showPick(); }; }
-    {
-      const b1 = $('#hm-ai-copy'); if (b1) b1.onclick = aiCopy;
-      const b2 = $('#hm-ai-paste'); if (b2) b2.onclick = () => { STATE.aiPaste = !STATE.aiPaste; render(); };
-      const b3 = $('#hm-ai-apply'); if (b3) b3.onclick = aiApply;
-      const ta = $('#hm-ai-ta'); if (ta) ta.oninput = () => { STATE.aiText = ta.value; };
-    }
     updateCount();
   }
 
@@ -817,110 +859,7 @@
       <label class="r1">${canCheck ? `<input type="checkbox" data-k="${it.key}" ${it.checked ? 'checked' : ''}>` : ''}<span class="ttl">${docLink(d)}</span><span class="amt">${won(it.amount || d.total)}</span></label>
       <div class="hm-kv"><span>발전소</span><span>${siteText(it)}</span><span>거래처</span><span>${esc(d.vendor || '?')}</span><span>결재</span><span>${apprText(d)}</span>
       ${d.bundle && it.kind !== 'check' ? `<span>결의 합계</span><span>${won(d.total)}${d.share ? ' · 이 현장 ' + won(d.share) : ''}</span>` : ''}</div>
-      ${extra}${att}${cmt}${aiNote(it)}</div>`;
-  }
-
-  /* ===================== AI 검토 (선택 기능 · 비용 없음) =====================
-     API를 쓰지 않음(키·결제 없음, 페이지가 외부로 아무것도 보내지 않음).
-     [AI 검토용 복사] → 애매한 항목을 텍스트로 복사 → claude.ai 채팅에 붙여넣어 답을 받음 → [결과 붙여넣기]로 가져와 카드에 표시.
-     판정은 화면에 표시만 하고, 체크·반영은 절대 자동으로 바뀌지 않음. */
-  const AI_RULES = [
-    '당신은 태양광 발전소 자금 담당자를 돕는 검토자입니다.',
-    '한비로 지출결의서(결재 완료)와 일자별 자금 기록의 지출 행이 "같은 지출"인지 판단합니다.',
-    '판단 기준: 거래처, 적요(내용), 현장명, 첨부파일명, 금액, 날짜. 지급은 보통 결의서 완료일 이후에 나갑니다.',
-    '규칙:',
-    '- 금액이 같다는 이유만으로 같은 건이라고 하지 마세요. 거래처·적요·현장이 맞아야 합니다.',
-    '- 행의 G열(site)이 이미 다른 현장으로 지정돼 있고 적요·거래처가 결의서와 맞지 않으면 다른 건입니다.',
-    '- 날짜가 수개월 이상 차이 나면 특별한 사정이 없는 한 다른 건입니다.',
-    '- 확신이 없으면 unsure 로 답하세요. 추측해서 same 으로 하지 마세요.',
-    '입력 JSON의 items 는 결의서별 검토 대상(matchedRow=현재 연결된 행, candidates=같은 금액의 다른 후보 행)입니다.',
-    'orphans 는 결의서를 못 찾은 지출 행, unmatchedDocs 는 연결된 행이 없는 결의서입니다. 금액이 달라도 같은 지출로 보이는 짝이 있으면 pairs 로 알려주세요.',
-    '출력은 아래 JSON 하나만 (설명 없이):',
-    '{"items":[{"id":"<item id>","verdict":"same|different|unsure","row":<실제 지급 행 번호 또는 null>,"reason":"한 문장"}],',
-    '"pairs":[{"row":<orphans의 행 번호>,"doc":"<unmatchedDocs의 id>","reason":"한 문장"}]}',
-  ].join('\n');
-
-  function buildAiPayload() {
-    const rows = (STATE.sd && STATE.sd.rows) || [];
-    const rb = r => ({ row: r.row, date: r.date, amount: r.amount, site: r.site || '', vendor: r.vendor || '', memo: r.memo || '' });
-    const db = (d, kind) => ({ title: d.title, vendor: d.vendor || '', completed: d.completed || d.drafted, total: d.total, share: d.share || null,
-      sites: d.sites, bundle: !!d.bundle, attachments: (d.attachments || []).slice(0, 5), kind });
-    const items = STATE.res.items.filter(i => ['split', 'setG', 'check', 'missing', 'missingBundle'].includes(i.kind)).slice(0, 20).map(it => {
-      const d = it.doc;
-      return { id: it.key, kind: it.kind, doc: Object.assign(db(d, it.kind), { body: (d.bodyExcerpt || '').slice(0, 1200) }),
-        matchedRow: it.row ? rb(it.row) : null,
-        candidates: rows.filter(r => r.inout !== '입금' && (r.amount === d.total || (d.share && r.amount === d.share)) && !(it.row && r.row === it.row.row)).slice(0, 5).map(rb) };
-    });
-    const orphans = STATE.res.orphan.slice(0, 25).map(rb);
-    const unmatchedDocs = STATE.res.items.filter(i => ['missing', 'missingBundle', 'card', 'usd'].includes(i.kind)).slice(0, 25)
-      .map(it => Object.assign({ id: it.key, amount: it.amount }, db(it.doc, it.kind)));
-    return { site: STATE.site, items, orphans, unmatchedDocs };
-  }
-
-  // 응답 해석 — 우리가 만든 id·행 번호에 해당하는 것만 받아들임 (코드블록·앞뒤 설명이 섞여 있어도 JSON만 찾아 읽음)
-  function parseAi(text, payload) {
-    const t = String(text || '').replace(/```json|```/g, '').trim();
-    const a = t.indexOf('{'), b = t.lastIndexOf('}');
-    if (a < 0 || b < a) throw new Error('붙여넣은 내용에서 JSON을 찾지 못했습니다');
-    let j; try { j = JSON.parse(t.slice(a, b + 1)); } catch (e) { throw new Error('JSON 형식이 올바르지 않습니다 — 답변 전체를 다시 복사해 주세요'); }
-    const ids = new Set(payload.items.map(i => i.id)), orphanRows = new Set(payload.orphans.map(r => r.row)), docIds = new Set(payload.unmatchedDocs.map(d => d.id));
-    const items = {};
-    (j.items || []).forEach(x => {
-      if (!x || !ids.has(x.id) || !['same', 'different', 'unsure'].includes(x.verdict)) return;
-      items[x.id] = { verdict: x.verdict, row: Number(x.row) || null, reason: String(x.reason || '').slice(0, 200) };
-    });
-    const pairs = (j.pairs || []).filter(p => p && orphanRows.has(p.row) && docIds.has(p.doc)).map(p => ({ row: p.row, doc: p.doc, reason: String(p.reason || '').slice(0, 200) }));
-    if (!Object.keys(items).length && !pairs.length) throw new Error('이 매칭 결과에 해당하는 판정이 없습니다 — 같은 화면에서 복사한 내용에 대한 답인지 확인해 주세요');
-    return { items, pairs };
-  }
-
-  async function copyText(t) {
-    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
-    try { const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; }
-  }
-  async function aiCopy() {
-    if (!STATE) return;
-    const p = buildAiPayload();
-    if (!p.items.length && !p.orphans.length) { alert('AI 검토가 필요한 애매한 항목이 없습니다'); return; }
-    const text = '아래 규칙대로 검토하고, 결과 JSON만 코드블록 하나로 답해 주세요.\n\n' + AI_RULES + '\n\n[입력]\n' + JSON.stringify(p, null, 1);
-    const ok = await copyText(text);
-    const m = $('#hm-aimsg');
-    if (m) m.textContent = ok ? '복사됨 (결의서 ' + p.items.length + '건 · 지출 ' + p.orphans.length + '건) → claude.ai 채팅에 붙여넣어 답을 받은 뒤 [결과 붙여넣기]를 누르세요'
-      : '복사하지 못했습니다 — 브라우저 권한을 확인해 주세요';
-  }
-  function aiApply() {
-    const st = STATE; if (!st) return;
-    try { st.ai = parseAi(st.aiText, buildAiPayload()); st.aiErr = ''; st.aiPaste = false; }
-    catch (e) { st.aiErr = e.message; }
-    render();
-  }
-
-  function aiBar() {
-    const ai = STATE.ai;
-    let h = '<div id="hm-ai" class="hm-aibar"><button class="pri" id="hm-ai-copy">📋 AI 검토용 복사</button> <button id="hm-ai-paste">📥 결과 붙여넣기</button><span class="hm-aimsg" id="hm-aimsg">';
-    if (STATE.aiErr) h += '<span style="color:#c62828">✖ ' + esc(STATE.aiErr) + '</span>';
-    else if (ai) h += '표시 완료 · 참고용입니다. 체크는 직접 해 주세요 (자동으로 바뀌지 않음)';
-    else h += '애매한 항목을 복사해 claude.ai에서 확인 · 비용 없음 · 체크는 자동으로 바뀌지 않음';
-    h += '</span>';
-    if (STATE.aiPaste) h += '<div class="hm-aipair"><textarea id="hm-ai-ta" rows="6" placeholder="claude.ai의 답변(JSON)을 여기에 붙여넣으세요">' + esc(STATE.aiText || '') + '</textarea><div><button class="pri" id="hm-ai-apply">카드에 표시</button></div></div>';
-    if (ai && ai.pairs.length) {
-      const rows = (STATE.sd && STATE.sd.rows) || [];
-      h += '<div class="hm-aipair"><b>🤖 금액이 달라도 같은 지출로 보이는 짝</b>' + ai.pairs.map(p => {
-        const it = item(p.doc), r = rows.find(x => x.row === p.row);
-        if (!it || !r) return '';
-        const diff = (it.amount || 0) !== r.amount ? ` <span class="hm-tag hm-o">금액 다름 ${won(it.amount)} ↔ ${won(r.amount)}</span>` : '';
-        return `<div class="hm-note ai mut">${docLink(it.doc, shortTitle(it.doc.title, []) || it.doc.title)} ↔ ${r.row}행 ${esc(r.date)} ${esc(r.memo || r.vendor || '')}${diff}<br>${esc(p.reason)}</div>`;
-      }).join('') + '</div>';
-    }
-    return h + '</div>';
-  }
-
-  function aiNote(it) {
-    const v = STATE.ai && STATE.ai.items[it.key];
-    if (!v) return '';
-    const lab = { same: '같은 건으로 보임', different: '다른 건으로 보임', unsure: '판단 어려움' }[v.verdict];
-    const cls = { same: 'ok', different: 'bad', unsure: 'mut' }[v.verdict];
-    return `<div class="hm-note ai ${cls}">🤖 AI(참고): ${lab}${v.row ? ' · ' + v.row + '행' : ''}${v.reason ? ' — ' + esc(v.reason) : ''}</div>`;
+      ${extra}${att}${cmt}</div>`;
   }
 
   function memoFor(site, d) { return site + ' ' + shortTitle(d.title, namesOf(site).concat(d.sites)); }
