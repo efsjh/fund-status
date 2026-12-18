@@ -13,8 +13,6 @@
 
   /* ===================== 설정 ===================== */
   const LS_URL = 'hm.gsUrl', LS_KEY = 'hm.gsKey', LS_W = 'hm.width';
-  const LS_AI = 'hm.aiKey', LS_AIM = 'hm.aiModel';   // AI 검토용 API 키·모델 — 코드에 넣지 않고 이 PC 브라우저에만 저장
-  const AI_MODEL = 'claude-sonnet-5-5';
   const mem = {};
   const store = {
     get(k) { try { return localStorage.getItem(k) || mem[k] || ''; } catch (e) { return mem[k] || ''; } },
@@ -141,7 +139,7 @@
   #hm-panel .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   .hm-note{margin-top:6px;font-size:12.5px;color:var(--hm-warn)} .hm-note.ok{color:var(--hm-ok)} .hm-note.mut{color:var(--hm-mut)} .hm-note.bad{color:#c62828;font-weight:600} .hm-note.ai{border-left:3px solid currentColor;padding-left:8px}
   .hm-aibar{margin:8px 0;padding:8px 10px;border:1px dashed var(--hm-line);border-radius:8px;font-size:12.5px} .hm-aibar .hm-aimsg{color:var(--hm-mut);margin-left:6px}
-  .hm-aipair{margin-top:6px;padding-top:6px;border-top:1px solid var(--hm-line)}
+  .hm-aibar textarea{width:100%;box-sizing:border-box;font:12px/1.4 monospace;padding:6px;border:1px solid var(--hm-line);border-radius:6px;background:var(--hm-soft);color:var(--hm-fg)} .hm-aipair{margin-top:6px;padding-top:6px;border-top:1px solid var(--hm-line)}
   .hm-tb{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:4px}
   .hm-tb th{font-weight:400;color:var(--hm-mut);text-align:left;font-size:12px;border-bottom:1px solid var(--hm-line);padding:4px}
   .hm-tb td{padding:6px 4px;border-bottom:1px solid var(--hm-line);vertical-align:top} .hm-tb .s{color:var(--hm-mut);font-size:12px}
@@ -169,9 +167,6 @@
         <div style="font-size:12px;color:var(--hm-mut)">Apps Script 웹앱 URL과 키 (setupKey 실행 로그에 나온 값)</div>
         <input id="hm-url" placeholder="https://script.google.com/macros/s/.../exec">
         <input id="hm-key" placeholder="키">
-        <div style="font-size:12px;color:var(--hm-mut);margin-top:6px">AI 검토(선택) — Anthropic API 키. 이 PC 브라우저에만 저장되고 저장소·코드에는 들어가지 않습니다</div>
-        <input id="hm-aikey" type="password" autocomplete="off" placeholder="sk-ant-…">
-        <input id="hm-aimodel" placeholder="모델 (비우면 ${AI_MODEL})">
         <div><button class="pri" id="hm-save">저장</button> <button id="hm-test">연결 확인</button> <span id="hm-test-r" style="font-size:12px"></span></div>
       </div>
       <div id="hm-top"><input id="hm-site" list="hm-sites" placeholder="발전소명 (일자별 기록 G열 이름)"><datalist id="hm-sites"></datalist><button id="hm-pagesite" title="왼쪽 화면에서 선택한 발전소 가져오기">← 화면</button><button class="pri" id="hm-run">매칭 시작</button><button id="hm-settle" title="이 발전소 손익정산 완료 표시">정산완료</button></div>
@@ -191,10 +186,8 @@
     $('#hm-pagesite').onclick = () => { const v = pageSite(); if (v) $('#hm-site').value = v; };
     $('#hm-gear').onclick = () => { const s = $('#hm-set'); s.style.display = s.style.display === 'none' ? 'grid' : 'none'; };
     $('#hm-url').value = store.get(LS_URL); $('#hm-key').value = store.get(LS_KEY);
-    $('#hm-aikey').value = store.get(LS_AI); $('#hm-aimodel').value = store.get(LS_AIM);
     $('#hm-save').onclick = () => {
       store.set(LS_URL, $('#hm-url').value.trim()); store.set(LS_KEY, $('#hm-key').value.trim());
-      store.set(LS_AI, $('#hm-aikey').value.trim()); store.set(LS_AIM, $('#hm-aimodel').value.trim());
       $('#hm-test-r').textContent = '저장됨'; loadSites();
     };
     $('#hm-test').onclick = async () => {
@@ -656,7 +649,12 @@
     h += `<details class="hm-logd"><summary>진행 기록</summary><div class="hm-log" id="hm-log">${esc(logTxt)}</div></details>`;
     body.innerHTML = h;
     bindItems();
-    { const ab = $('#hm-ai-run'); if (ab) ab.onclick = aiToggle; }
+    {
+      const b1 = $('#hm-ai-copy'); if (b1) b1.onclick = aiCopy;
+      const b2 = $('#hm-ai-paste'); if (b2) b2.onclick = () => { STATE.aiPaste = !STATE.aiPaste; render(); };
+      const b3 = $('#hm-ai-apply'); if (b3) b3.onclick = aiApply;
+      const ta = $('#hm-ai-ta'); if (ta) ta.oninput = () => { STATE.aiText = ta.value; };
+    }
     updateCount();
   }
 
@@ -686,11 +684,11 @@
       ${extra}${att}${cmt}${aiNote(it)}</div>`;
   }
 
-  /* ===================== AI 검토 (선택 기능) =====================
-     애매한 항목만 Anthropic API로 보내 '같은 건인지' 참고 판정을 받음.
-     판정은 화면에 표시만 하고, 체크·반영은 절대 자동으로 바꾸지 않음. 키는 설정(⚙)에서 이 PC 브라우저에만 저장. */
-  const AI_ENDPOINT = 'https://api.anthropic.com/v1/messages';
-  const AI_SYSTEM = [
+  /* ===================== AI 검토 (선택 기능 · 비용 없음) =====================
+     API를 쓰지 않음(키·결제 없음, 페이지가 외부로 아무것도 보내지 않음).
+     [AI 검토용 복사] → 애매한 항목을 텍스트로 복사 → claude.ai 채팅에 붙여넣어 답을 받음 → [결과 붙여넣기]로 가져와 카드에 표시.
+     판정은 화면에 표시만 하고, 체크·반영은 절대 자동으로 바뀌지 않음. */
+  const AI_RULES = [
     '당신은 태양광 발전소 자금 담당자를 돕는 검토자입니다.',
     '한비로 지출결의서(결재 완료)와 일자별 자금 기록의 지출 행이 "같은 지출"인지 판단합니다.',
     '판단 기준: 거래처, 적요(내용), 현장명, 첨부파일명, 금액, 날짜. 지급은 보통 결의서 완료일 이후에 나갑니다.',
@@ -701,11 +699,10 @@
     '- 확신이 없으면 unsure 로 답하세요. 추측해서 same 으로 하지 마세요.',
     '입력 JSON의 items 는 결의서별 검토 대상(matchedRow=현재 연결된 행, candidates=같은 금액의 다른 후보 행)입니다.',
     'orphans 는 결의서를 못 찾은 지출 행, unmatchedDocs 는 연결된 행이 없는 결의서입니다. 금액이 달라도 같은 지출로 보이는 짝이 있으면 pairs 로 알려주세요.',
-    '출력은 아래 JSON 하나만, 설명이나 코드블록 없이:',
+    '출력은 아래 JSON 하나만 (설명 없이):',
     '{"items":[{"id":"<item id>","verdict":"same|different|unsure","row":<실제 지급 행 번호 또는 null>,"reason":"한 문장"}],',
     '"pairs":[{"row":<orphans의 행 번호>,"doc":"<unmatchedDocs의 id>","reason":"한 문장"}]}',
   ].join('\n');
-  let aiAbort = null;
 
   function buildAiPayload() {
     const rows = (STATE.sd && STATE.sd.rows) || [];
@@ -724,34 +721,12 @@
     return { site: STATE.site, items, orphans, unmatchedDocs };
   }
 
-  async function callClaude(key, payload, signal) {
-    let res;
-    try {
-      res = await fetch(AI_ENDPOINT, {
-        method: 'POST', signal,
-        headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-        body: JSON.stringify({ model: store.get(LS_AIM) || AI_MODEL, max_tokens: 4096, system: AI_SYSTEM, messages: [{ role: 'user', content: JSON.stringify(payload) }] }),
-      });
-    } catch (e) {
-      if (e && e.name === 'AbortError') throw e;
-      throw new Error('API에 연결하지 못했습니다 (네트워크 또는 차단) — ' + (e && e.message || e));
-    }
-    let data = null; try { data = await res.json(); } catch (e) {}
-    if (!res.ok) {
-      const m = data && data.error && data.error.message || '';
-      if (res.status === 401) throw new Error('API 키가 올바르지 않습니다 (설정 ⚙에서 확인)');
-      if (res.status === 429) throw new Error('요청이 많아 잠시 막혔습니다. 잠시 후 다시 시도해 주세요');
-      throw new Error('API 오류 ' + res.status + (m ? ' — ' + m : ''));
-    }
-    return ((data && data.content) || []).filter(b => b.type === 'text').map(b => b.text).join('');
-  }
-
-  // 응답 해석 — 우리가 보낸 id·행 번호에 해당하는 것만 받아들임
+  // 응답 해석 — 우리가 만든 id·행 번호에 해당하는 것만 받아들임 (코드블록·앞뒤 설명이 섞여 있어도 JSON만 찾아 읽음)
   function parseAi(text, payload) {
     const t = String(text || '').replace(/```json|```/g, '').trim();
     const a = t.indexOf('{'), b = t.lastIndexOf('}');
-    if (a < 0 || b < a) throw new Error('AI 응답을 읽지 못했습니다');
-    let j; try { j = JSON.parse(t.slice(a, b + 1)); } catch (e) { throw new Error('AI 응답 형식이 올바르지 않습니다'); }
+    if (a < 0 || b < a) throw new Error('붙여넣은 내용에서 JSON을 찾지 못했습니다');
+    let j; try { j = JSON.parse(t.slice(a, b + 1)); } catch (e) { throw new Error('JSON 형식이 올바르지 않습니다 — 답변 전체를 다시 복사해 주세요'); }
     const ids = new Set(payload.items.map(i => i.id)), orphanRows = new Set(payload.orphans.map(r => r.row)), docIds = new Set(payload.unmatchedDocs.map(d => d.id));
     const items = {};
     (j.items || []).forEach(x => {
@@ -759,36 +734,39 @@
       items[x.id] = { verdict: x.verdict, row: Number(x.row) || null, reason: String(x.reason || '').slice(0, 200) };
     });
     const pairs = (j.pairs || []).filter(p => p && orphanRows.has(p.row) && docIds.has(p.doc)).map(p => ({ row: p.row, doc: p.doc, reason: String(p.reason || '').slice(0, 200) }));
+    if (!Object.keys(items).length && !pairs.length) throw new Error('이 매칭 결과에 해당하는 판정이 없습니다 — 같은 화면에서 복사한 내용에 대한 답인지 확인해 주세요');
     return { items, pairs };
   }
 
-  function aiToggle() { if (aiAbort) aiAbort.abort(); else aiReview(); }
-
-  async function aiReview() {
-    const st = STATE;
-    if (!st || aiAbort) return;
-    const key = store.get(LS_AI);
-    if (!key) { alert('설정(⚙)에서 Anthropic API 키를 먼저 저장해 주세요'); return; }
-    const payload = buildAiPayload();
-    if (!payload.items.length && !payload.orphans.length) { alert('AI 검토가 필요한 애매한 항목이 없습니다'); return; }
-    const kb = Math.max(1, Math.round(JSON.stringify(payload).length / 1000));
-    if (!confirm('애매한 결의서 ' + payload.items.length + '건 · 결의서 없는 지출 ' + payload.orphans.length + '건의 내용(거래처·금액·적요·결의서 본문 일부, 약 ' + kb + 'K자)을 Anthropic API로 보냅니다.\n계속할까요?')) return;
-    const ctl = aiAbort = new AbortController();
-    st.aiErr = ''; render();
-    const timer = setTimeout(() => ctl.abort(), 180000);
-    try { st.ai = parseAi(await callClaude(key, payload, ctl.signal), payload); }
-    catch (e) { st.aiErr = e && e.name === 'AbortError' ? 'AI 검토를 중단했습니다' : (e && e.message) || String(e); }
-    finally { clearTimeout(timer); aiAbort = null; if (STATE === st) render(); }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    try { const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; }
+  }
+  async function aiCopy() {
+    if (!STATE) return;
+    const p = buildAiPayload();
+    if (!p.items.length && !p.orphans.length) { alert('AI 검토가 필요한 애매한 항목이 없습니다'); return; }
+    const text = '아래 규칙대로 검토하고, 결과 JSON만 코드블록 하나로 답해 주세요.\n\n' + AI_RULES + '\n\n[입력]\n' + JSON.stringify(p, null, 1);
+    const ok = await copyText(text);
+    const m = $('#hm-aimsg');
+    if (m) m.textContent = ok ? '복사됨 (결의서 ' + p.items.length + '건 · 지출 ' + p.orphans.length + '건) → claude.ai 채팅에 붙여넣어 답을 받은 뒤 [결과 붙여넣기]를 누르세요'
+      : '복사하지 못했습니다 — 브라우저 권한을 확인해 주세요';
+  }
+  function aiApply() {
+    const st = STATE; if (!st) return;
+    try { st.ai = parseAi(st.aiText, buildAiPayload()); st.aiErr = ''; st.aiPaste = false; }
+    catch (e) { st.aiErr = e.message; }
+    render();
   }
 
   function aiBar() {
-    const ai = STATE.ai, busy = !!aiAbort;
-    let h = '<div id="hm-ai" class="hm-aibar"><button class="pri" id="hm-ai-run">' + (busy ? '⏹ AI 검토 중단' : '🤖 AI 검토') + '</button><span class="hm-aimsg">';
-    if (busy) h += 'Claude가 애매한 항목을 검토하는 중…';
-    else if (STATE.aiErr) h += '<span style="color:#c62828">✖ ' + esc(STATE.aiErr) + '</span>';
-    else if (ai) h += '검토 완료 · 참고용입니다. 체크는 직접 해 주세요 (자동으로 바뀌지 않음)';
-    else h += '애매한 항목만 Claude에게 확인합니다 · 체크는 자동으로 바뀌지 않음';
+    const ai = STATE.ai;
+    let h = '<div id="hm-ai" class="hm-aibar"><button class="pri" id="hm-ai-copy">📋 AI 검토용 복사</button> <button id="hm-ai-paste">📥 결과 붙여넣기</button><span class="hm-aimsg" id="hm-aimsg">';
+    if (STATE.aiErr) h += '<span style="color:#c62828">✖ ' + esc(STATE.aiErr) + '</span>';
+    else if (ai) h += '표시 완료 · 참고용입니다. 체크는 직접 해 주세요 (자동으로 바뀌지 않음)';
+    else h += '애매한 항목을 복사해 claude.ai에서 확인 · 비용 없음 · 체크는 자동으로 바뀌지 않음';
     h += '</span>';
+    if (STATE.aiPaste) h += '<div class="hm-aipair"><textarea id="hm-ai-ta" rows="6" placeholder="claude.ai의 답변(JSON)을 여기에 붙여넣으세요">' + esc(STATE.aiText || '') + '</textarea><div><button class="pri" id="hm-ai-apply">카드에 표시</button></div></div>';
     if (ai && ai.pairs.length) {
       const rows = (STATE.sd && STATE.sd.rows) || [];
       h += '<div class="hm-aipair"><b>🤖 금액이 달라도 같은 지출로 보이는 짝</b>' + ai.pairs.map(p => {
