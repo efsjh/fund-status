@@ -148,6 +148,20 @@
   .hm-logd{margin-top:14px;font-size:12px;color:var(--hm-mut)} .hm-logd summary{cursor:pointer}
   #hm-foot b{color:var(--hm-fg)}
   .hm-warnbar{background:var(--hm-warnbg);color:var(--hm-warn);border-radius:6px;padding:8px 10px;font-size:13px;margin-bottom:8px}
+  #hm-opt{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--hm-line);font-size:12.5px}
+  #hm-opt input{flex:1;min-width:150px}
+  .hm-seg{display:inline-flex;border:1px solid var(--hm-line);border-radius:6px;overflow:hidden}
+  #hm-panel .hm-seg button{border:0;border-radius:0;padding:5px 8px;font-size:12.5px;border-right:1px solid var(--hm-line)}
+  #hm-panel .hm-seg button:last-child{border-right:0}
+  #hm-panel .hm-seg button.on{background:var(--hm-acc);color:#fff}
+  .hm-hint{width:100%;font-size:11.5px;color:var(--hm-mut)}
+  .hm-pickbar{position:sticky;top:-12px;z-index:2;background:var(--hm-bg);padding:8px 0;margin:-12px 0 6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--hm-line)}
+  .hm-pickbar .cnt{flex:1;font-size:13px;color:var(--hm-mut)}
+  .hm-pick{border:1px solid var(--hm-line);border-radius:8px;padding:7px 10px;margin:5px 0;font-size:13px}
+  .hm-pick label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+  .hm-pick.off{opacity:.55}
+  .hm-pick .t{font-weight:600;word-break:break-all}
+  .hm-pick .m{color:var(--hm-mut);font-size:12px}
   .hm-set{display:grid;gap:6px;padding:10px 14px;border-bottom:1px solid var(--hm-line);background:var(--hm-soft)}
   `;
 
@@ -169,8 +183,9 @@
         <input id="hm-key" placeholder="키">
         <div><button class="pri" id="hm-save">저장</button> <button id="hm-test">연결 확인</button> <span id="hm-test-r" style="font-size:12px"></span></div>
       </div>
-      <div id="hm-top"><input id="hm-site" list="hm-sites" placeholder="발전소명 (일자별 기록 G열 이름)"><datalist id="hm-sites"></datalist><button id="hm-pagesite" title="왼쪽 화면에서 선택한 발전소 가져오기">← 화면</button><button class="pri" id="hm-run">매칭 시작</button><button id="hm-settle" title="이 발전소 손익정산 완료 표시">정산완료</button></div>
-      <div id="hm-body"><div class="m" style="color:var(--hm-mut)">발전소를 고르고 [매칭 시작]을 누르세요. 한비로가 로그인된 크롬 탭이 있어야 합니다.</div></div>
+      <div id="hm-top"><input id="hm-site" list="hm-sites" placeholder="발전소명 (일자별 기록 G열 이름)"><datalist id="hm-sites"></datalist><button id="hm-pagesite" title="왼쪽 화면에서 선택한 발전소 가져오기">← 화면</button><button class="pri" id="hm-run">${LBL_RUN}</button><button id="hm-settle" title="이 발전소 손익정산 완료 표시">정산완료</button></div>
+      <div id="hm-opt"><input id="hm-kw" placeholder="검색어 (비우면 발전소명 · 쉼표로 여러 개)" title="발전소명과 다른 이름으로 찾고 싶을 때 입력. 매칭 기준은 위 발전소명 그대로입니다."><span class="hm-seg" id="hm-scope"></span><div class="hm-hint" id="hm-scope-hint"></div></div>
+      <div id="hm-body"><div class="m" style="color:var(--hm-mut)">발전소를 고르고 [① 검색]을 누르세요. 찾은 결의서 중 검토할 것을 고른 뒤 [② 선택한 것만 검토]를 누릅니다. 한비로가 로그인된 크롬 탭이 있어야 합니다.</div></div>
       <div id="hm-foot"><span id="hm-cnt">선택 0건</span><button class="pri" id="hm-apply" disabled>선택한 것 반영</button></div>`;
     document.body.appendChild(p);
     $('#hm-x').onclick = close;
@@ -196,6 +211,18 @@
       try { await ext({ action: 'ping' }, 10000); r.textContent += ' / 확장 ✔'; } catch (e) { r.textContent += ' / 확장 ✖ ' + e.message; }
     };
     $('#hm-run').onclick = () => { if (RUN) stopMatch(); else runMatch($('#hm-site').value.trim()); };
+    {
+      const paintScope = () => {
+        const cur = getScope();
+        $('#hm-scope').innerHTML = Object.keys(SCOPES).map(k => `<button type="button" data-sc="${k}" class="${k === cur ? 'on' : ''}">${SCOPES[k]}</button>`).join('');
+        $('#hm-scope-hint').textContent = SCOPE_HINT[cur];
+        $('#hm-scope').querySelectorAll('button').forEach(b => b.onclick = () => { store.set(LS_SCOPE, b.dataset.sc); paintScope(); });
+      };
+      paintScope();
+      const kw = $('#hm-kw');
+      kw.addEventListener('input', () => { kw.dataset.site = $('#hm-site').value.trim(); });
+      kw.addEventListener('keydown', e => { if (e.key === 'Enter' && !RUN) runMatch($('#hm-site').value.trim()); });
+    }
     const syncSettle = () => {
       const b = $('#hm-settle'); if (!b) return;
       const n = $('#hm-site').value.trim(), on = !!n && SETTLED.has(n);
@@ -382,6 +409,19 @@
 
   /* ===================== 매칭 ===================== */
   let STATE = null;
+  let SEL = null;                                   // 검색 결과 목록 + 체크 상태 (1단계 결과)
+  const LBL_RUN = '① 검색';
+  const LS_SCOPE = 'hm.scope';
+  const SCOPES = { tb: '제목+본문', title: '제목만', body: '본문만', all: '전체' };
+  const SCOPE_HINT = {
+    tb: '한비로 상세검색의 제목 칸·본문 칸으로 찾습니다. 기안자 이름은 검색에서 빠집니다. (권장)',
+    title: '제목에 검색어가 있는 결의서만. 가장 깔끔하지만 제목에 현장명이 없는 묶음 결의서는 못 찾습니다.',
+    body: '본문에 검색어가 있는 결의서만. 기안자 이름은 빠집니다.',
+    all: '한비로 빠른검색 그대로. 기안자 이름까지 검색돼 같은 이름의 기안자 결의서가 섞입니다.'
+  };
+  const SC_LABEL = { title: '제목', body: '본문', all: '전체' };
+  const getScope = () => (SCOPES[store.get(LS_SCOPE)] ? store.get(LS_SCOPE) : 'tb');
+  const splitKw = v => [...new Set(String(v || '').split(/[,，\n]/).map(x => x.trim()).filter(Boolean))];
 
   function log(msg) { const el = $('#hm-log'); if (el) { el.textContent += msg + '\n'; el.scrollTop = 1e9; } }
 
@@ -393,6 +433,7 @@
     log('⏹ 중단 요청 — 진행 중인 한비로 동작이 끝나면 멈춥니다…');
   }
 
+  // 1단계: 한비로에서 결의서를 찾아 목록만 보여줌 (아직 읽지 않음)
   async function runMatch(site) {
     if (RUN) return;
     if (!site) return alert('발전소명을 넣어 주세요');
@@ -401,29 +442,116 @@
     const chk = () => { if (run.stop) throw new Error('STOP'); };
     const body = $('#hm-body');
     body.innerHTML = '<div class="hm-log" id="hm-log"></div>';
-    $('#hm-apply').disabled = true;
+    $('#hm-apply').disabled = true; $('#hm-cnt').textContent = '선택 0건';
     { const b = $('#hm-run'); b.disabled = false; b.textContent = '⏹ 중단'; }
     try {
       await loadSites();
       const names = namesOf(site);
-      // 1) 한비로 검색
-      const kw = site.length <= 1 ? site + ' 태양광발전소' : site;
-      log('한비로에서 "' + kw + '" 검색 중…');
-      const sr = await ext({ action: 'search', keyword: kw, maxPages: site.length <= 1 ? 15 : 5 });
-      chk();
-      let list = sr.docs || [];
-      log('검색 결과 ' + (sr.total || list.length) + '건 / 목록 ' + list.length + '건');
-      if (site.length <= 1) list = list.filter(x => new RegExp('^' + site + '([ _]|태양광)').test(x.title));
-      // 별칭으로도 검색 (2글자 이상)
-      for (const n of names.filter(n => n !== site && n.length >= 2).slice(0, 3)) {
-        chk();
-        try {
-          const r2 = await ext({ action: 'search', keyword: n, maxPages: 3 });
-          (r2.docs || []).forEach(x => { if (!list.some(y => y.id === x.id)) list.push(x); });
-        } catch (e) { log('별칭 검색 실패: ' + n); }
+      const scope = getScope();
+      const kwBox = $('#hm-kw');
+      let custom = splitKw(kwBox.value);
+      if (custom.length && kwBox.dataset.site && kwBox.dataset.site !== site) {
+        log('발전소가 바뀌어서 이전 검색어(' + custom.join(', ') + ')는 쓰지 않습니다');
+        kwBox.value = ''; custom = [];
       }
-      chk();
-      if (list.length > MAX_READ) { log('결의서가 ' + list.length + '건이라 최근 ' + MAX_READ + '건만 읽습니다'); list = list.slice(0, MAX_READ); }
+      // 검색어: 직접 입력했으면 그것만, 아니면 발전소명 + 별칭(2글자 이상, 최대 3개)
+      const kws = custom.length
+        ? custom.map(k => ({ k, pages: 5 }))
+        : [{ k: site.length <= 1 ? site + ' 태양광발전소' : site, pages: site.length <= 1 ? 15 : 5 }]
+            .concat(names.filter(n => n !== site && n.length >= 2).slice(0, 3).map(n => ({ k: n, pages: 3 })));
+      const scs = scope === 'tb' ? ['title', 'body'] : [scope];
+      log('검색 범위: ' + SCOPES[scope] + (custom.length ? ' · 검색어: ' + custom.join(', ') : ''));
+      const found = new Map();
+      let nth = 0;
+      for (const { k, pages } of kws) for (const sc of scs) {
+        chk();
+        log('한비로에서 ' + SC_LABEL[sc] + ' "' + k + '" 검색 중…');
+        try {
+          const r = await ext({ action: 'search', keyword: k, maxPages: pages, scope: sc });
+          chk();
+          const docs = r.docs || [];
+          log('  → ' + (r.total || docs.length) + '건 / 목록 ' + docs.length + '건');
+          docs.forEach(x => { if (!found.has(String(x.id))) found.set(String(x.id), x); });
+        } catch (e) {
+          if (e && e.message === 'STOP') throw e;
+          if (nth === 0) throw e;                          // 첫 검색이 안 되면 중단, 나머지(별칭 등)는 건너뜀
+          log('  검색 실패: ' + k + ' — ' + e.message);
+        }
+        nth++;
+      }
+      let list = [...found.values()];
+      if (site.length <= 1 && !custom.length) list = list.filter(x => new RegExp('^' + site + '([ _]|태양광)').test(x.title));
+      list.sort((a, b) => String(b.completed || b.drafted || '').localeCompare(String(a.completed || a.drafted || '')));
+      log('찾은 결의서 ' + list.length + '건');
+      SEL = { site, names, custom: custom.length > 0, scope, list, checked: new Set(list.map(x => String(x.id))), logTxt: '' };
+      showPick();
+    } catch (e) {
+      if (e && e.message === 'STOP') log('⏹ 검색을 중단했습니다.');
+      else log('✖ ' + e.message);
+    } finally {
+      RUN = null;
+      const b = $('#hm-run'); if (b) { b.disabled = false; b.textContent = LBL_RUN; }
+    }
+  }
+
+  // 찾은 결의서 목록 (체크한 것만 검토)
+  function showPick() {
+    if (!SEL) return;
+    const body = $('#hm-body');
+    const logEl = $('#hm-log');
+    if (logEl) SEL.logTxt = logEl.textContent;
+    const { site, names, list, checked } = SEL;
+    const titleHit = d => names.concat(SEL.custom ? splitKw($('#hm-kw').value) : []).some(n => String(d.title || '').includes(n));
+    const meta = d => [d.completed ? '완료 ' + d.completed : '', d.drafted ? '기안 ' + d.drafted : '', d.current ? esc(d.current) : '', d.docNo ? esc(d.docNo) : ''].filter(Boolean).join(' · ');
+    let h = '<div class="hm-pickbar"><span class="cnt" id="hm-pcnt"></span><button id="hm-pall">전체 선택</button><button id="hm-pnone">전체 해제</button>' +
+      '<button id="hm-ptitle" title="제목에 검색어가 있는 것만 선택">제목에 있는 것만</button>' +
+      '<button class="pri" id="hm-review">② 선택한 것만 검토</button></div>';
+    if (!list.length) {
+      h += '<div class="hm-warnbar">검색 결과가 없습니다. 검색 범위를 바꾸거나 검색어를 직접 넣어 다시 찾아 보세요.</div>';
+    }
+    h += list.map(d => {
+      const id = String(d.id), hit = titleHit(d);
+      return `<div class="hm-pick${checked.has(id) ? '' : ' off'}" data-pid="${esc(id)}"><label><input type="checkbox" data-pk="${esc(id)}"${checked.has(id) ? ' checked' : ''}>
+        <span><span class="t">${esc(d.title || '(제목 없음)')}</span>${hit ? '' : ' <span class="hm-tag hm-o">제목엔 없음 · 본문에서 찾음</span>'}
+        <div class="m">${meta(d)}</div></span></label></div>`;
+    }).join('');
+    h += `<details class="hm-logd"><summary>진행 기록</summary><div class="hm-log" id="hm-log">${esc(SEL.logTxt)}</div></details>`;
+    body.innerHTML = h;
+    const upd = () => {
+      const n = checked.size;
+      $('#hm-pcnt').textContent = '선택 ' + n + ' / ' + list.length + '건' + (n > MAX_READ ? ' (한 번에 최근 ' + MAX_READ + '건까지만 읽음)' : '');
+      $('#hm-review').disabled = n === 0;
+      $('#hm-cnt').textContent = '선택 ' + n + ' / ' + list.length + '건 (검토 전)';
+      body.querySelectorAll('.hm-pick').forEach(el => el.classList.toggle('off', !checked.has(el.dataset.pid)));
+    };
+    body.querySelectorAll('input[data-pk]').forEach(cb => cb.addEventListener('change', () => { cb.checked ? checked.add(cb.dataset.pk) : checked.delete(cb.dataset.pk); upd(); }));
+    const setAll = fn => { body.querySelectorAll('input[data-pk]').forEach(cb => { cb.checked = fn(cb.dataset.pk); cb.checked ? checked.add(cb.dataset.pk) : checked.delete(cb.dataset.pk); }); upd(); };
+    $('#hm-pall').onclick = () => setAll(() => true);
+    $('#hm-pnone').onclick = () => setAll(() => false);
+    $('#hm-ptitle').onclick = () => setAll(pk => titleHit(list.find(d => String(d.id) === pk)));
+    $('#hm-review').onclick = runReview;
+    $('#hm-apply').disabled = true;
+    upd();
+  }
+
+  // 2단계: 체크한 결의서만 읽고 일자별 기록과 대조
+  async function runReview() {
+    if (RUN || !SEL) return;
+    const picked = SEL.list.filter(x => SEL.checked.has(String(x.id)));
+    if (!picked.length) return;
+    const { site, names } = SEL;
+    const partial = { n: picked.length, total: SEL.list.length };
+    const run = RUN = { stop: false };
+    const chk = () => { if (run.stop) throw new Error('STOP'); };
+    const body = $('#hm-body');
+    const prev = SEL.logTxt || '';
+    body.innerHTML = '<div class="hm-log" id="hm-log"></div>';
+    $('#hm-log').textContent = prev ? prev + (prev.endsWith('\n') ? '' : '\n') : '';
+    $('#hm-apply').disabled = true;
+    { const b = $('#hm-run'); b.disabled = false; b.textContent = '⏹ 중단'; }
+    try {
+      let list = picked;
+      if (list.length > MAX_READ) { log('선택한 결의서가 ' + list.length + '건이라 최근 ' + MAX_READ + '건만 읽습니다'); list = list.slice(0, MAX_READ); }
       // 2) 결의서 읽기
       log('결의서 ' + list.length + '건 읽는 중… (한비로 탭 화면이 바뀝니다)');
       // 4건씩 나눠 읽으면서 사이사이 중단 여부를 확인 (한 번에 다 읽으면 중간에 멈출 수 없음)
@@ -452,8 +580,8 @@
         p.bodyExcerpt = (doc.body || '').slice(0, 1500);      // AI 검토에 보낼 본문 일부
         return p;
       }).filter(Boolean);
-      // 본문에 이 현장이 실제로 없으면(전문검색 잡음) 제외
-      parsed = parsed.filter(d => sitesIn(d.title + '\n' + (docs.find(x => x.id === d.id) || {}).body, site).some(h => h.site === site));
+      // 본문에 이 현장이 실제로 없으면(전문검색 잡음) 제외 — 검색어를 직접 넣은 경우엔 사용자가 고른 대로 둠
+      if (!SEL.custom) parsed = parsed.filter(d => sitesIn(d.title + '\n' + (docs.find(x => x.id === d.id) || {}).body, site).some(h => h.site === site));
       log('이 현장 결의서 ' + parsed.length + '건');
       // 3) 시트 읽기
       const amounts = [];
@@ -479,14 +607,15 @@
         } catch (e) { log('지급 확인 실패: ' + e.message); }
       }
       chk();
-      STATE = { site, names, docs: parsed, sd, res };
+      STATE = { site, names, docs: parsed, sd, res, partial };
       render();
     } catch (e) {
-      if (e && e.message === 'STOP') log('⏹ 검색을 중단했습니다. 결과는 반영되지 않았습니다.');
+      if (e && e.message === 'STOP') log('⏹ 검토를 중단했습니다. 결과는 반영되지 않았습니다.');
       else log('✖ ' + e.message);
+      showPick();                                          // 목록으로 돌아가 다시 고를 수 있게
     } finally {
       RUN = null;
-      const b = $('#hm-run'); if (b) { b.disabled = false; b.textContent = '매칭 시작'; }
+      const b = $('#hm-run'); if (b) { b.disabled = false; b.textContent = LBL_RUN; }
     }
   }
 
@@ -607,6 +736,12 @@
       <div class="hm-tile bad"><b>${cnt(['missing', 'missingBundle', 'setG', 'split'])}</b><span>입력·수정</span></div>
       <div class="hm-tile warn"><b>${cnt(['check'])}</b><span>확인 필요</span></div>
       <div class="hm-tile"><b>${cnt(['pending', 'card', 'usd'])}</b><span>미승인 등</span></div></div>`;
+    if (SEL) {
+      const pt = STATE.partial;
+      h += `<div class="hm-pickbar" style="position:static;margin:0 0 8px"><button id="hm-back">← 결의서 목록으로</button>` +
+        `<span class="cnt">${pt ? '목록 ' + pt.total + '건 중 ' + pt.n + '건 검토' : ''}</span></div>`;
+      if (pt && pt.n < pt.total) h += `<div class="hm-warnbar">목록 ${pt.total}건 중 ${pt.n}건만 검토했습니다. 아래 <b>'결의서를 못 찾은 지출'</b>은 고르지 않은 결의서와 짝일 수 있으니 참고만 하세요.</div>`;
+    }
     h += `<div id="hm-money"></div>`;
     h += aiBar();
 
@@ -649,6 +784,7 @@
     h += `<details class="hm-logd"><summary>진행 기록</summary><div class="hm-log" id="hm-log">${esc(logTxt)}</div></details>`;
     body.innerHTML = h;
     bindItems();
+    { const bk = $('#hm-back'); if (bk) bk.onclick = () => { if (RUN) return; showPick(); }; }
     {
       const b1 = $('#hm-ai-copy'); if (b1) b1.onclick = aiCopy;
       const b2 = $('#hm-ai-paste'); if (b2) b2.onclick = () => { STATE.aiPaste = !STATE.aiPaste; render(); };
