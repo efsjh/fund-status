@@ -352,13 +352,14 @@
       line: info.line, current: info.current,
       approved: !info.current,                                  // 현재 결재자가 없으면 결재 완료
       card: /카드결제|법인카드/.test(all),
+      post: /사후\s?(결제|결재|지급)/.test(all),               // 이미 결제된 건(사후결제) — 미승인이어도 현장별로 반영
       usd: /US\$\s*[\d,.]+/.test(body) ? (body.match(/US\$\s*([\d,.]+)/) || [])[1] : '',
       total: money((body.match(/지급요청금액\s*₩?\s*([\d,]+)/) || body.match(/지출결의액\s*₩?\s*([\d,]+)/) || body.match(/합계금액\s*([\d,]+)/) || [])[1]),
       vendor: ((body.match(/거\s*래\s*처[ \t]*(\S.*?)\s*지급\s*방법/) || [])[1] ||
         // '연번 내역 지출일 금액 거래처 지급방법' 표 형식
         (body.match(/\n\s*\d+\s+.+?\s+\d{4}[-.]\s?\d{1,2}[-.]\s?\d{1,2}\.?\s+[\d,]+\s+(.+?)\s+(?:계좌이체|카드|현금|자동이체)/) || [])[1] || '').replace(/\s+/g, ' ').trim(),
       attachments: doc.attachments || [], comments: doc.comments || '',
-      sites: [], shares: {}, share: null, bundle: false, bundleOK: false, needAttach: false,
+      sites: [], shares: {}, sharePair: {}, unassigned: 0, share: null, bundle: false, bundleOK: false, needAttach: false,
     };
     // 지급일 = 마지막 결재자(이도훈) 승인일 — 결의서 화면의 '기안 09/15 승인 09/15 승인 11/17' 중 마지막
     // 결의서 화면 머리(기안일·승인 도장)는 제목이 목록과 같을 때만 믿음 (화면 전환이 늦으면 앞 결의서 것이 남아 있을 수 있음)
@@ -414,7 +415,7 @@
       stops.forEach(sp => { if (sp > o.idx && sp < end) end = sp; });
       const am = amountsIn(body.slice(o.idx + o.len, end)).filter(a => !d.total || a < d.total);
       for (let k = 0; k + 1 < am.length; k++) {
-        if (Math.abs(am[k + 1] - Math.round(am[k] * 1.1)) <= 10) { d.shares[o.site] = am[k + 1]; return; }
+        if (Math.abs(am[k + 1] - Math.round(am[k] * 1.1)) <= 10) { d.shares[o.site] = am[k + 1]; d.sharePair[o.site] = true; return; }
       }
       if (am.length === 1 && end - o.idx < 80) d.shares[o.site] = am[0];
     });
@@ -422,7 +423,8 @@
     {
       const others = d.sites.filter(x => x !== target);
       const sumAll = d.sites.reduce((t, x) => t + (d.shares[x] || 0), 0);
-      if (d.total && others.length && others.every(x => d.shares[x]) && (!d.shares[target] || sumAll !== d.total)) {
+      // 이 현장 몫이 공급가·VAT 짝으로 직접 읽혔으면 덮어쓰지 않음 (등록 안 된 현장·품목 줄이 있으면 합이 안 맞을 수 있음)
+      if (d.total && others.length && others.every(x => d.shares[x]) && (!d.shares[target] || (sumAll !== d.total && !d.sharePair[target]))) {
         const rest = d.total - others.reduce((t, x) => t + d.shares[x], 0);
         if (rest > 0) { d.shares[target] = rest; d.shareDerived = true; }
       }
@@ -430,6 +432,7 @@
     d.share = d.shares[target] != null ? d.shares[target] : null;
     const sum = d.sites.reduce((s, x) => s + (d.shares[x] || 0), 0);
     d.bundleOK = d.sites.every(x => d.shares[x]) && d.total > 0 && sum === d.total;
+    d.unassigned = d.total > 0 && sum < d.total && d.sites.every(x => d.shares[x]) ? d.total - sum : 0;   // 현장으로 인식 못한 품목 줄 합
     d.needAttach = !d.bundleOK;
     return d;
   }
@@ -682,8 +685,8 @@
       const base = { doc: d };
       // 제목에 다른 발전소만 있고 이 현장은 없음 → 현장명 잘못 썼거나 참조 잘못 걸림
       if (!ASSUME && !d.titleHasTarget && d.titleOther.length) return add(Object.assign(base, { kind: 'check', amount: d.total }));
-      if (d.card) return add(Object.assign(base, { kind: 'card', amount: d.share || d.total }));
-      if (!d.approved) return add(Object.assign(base, { kind: 'pending', amount: d.share || d.total }));
+      if (d.card && !d.post) return add(Object.assign(base, { kind: 'card', amount: d.share || d.total }));
+      if (!d.approved && !d.post) return add(Object.assign(base, { kind: 'pending', amount: d.share || d.total }));
       if (d.usd && !d.total) return add(Object.assign(base, { kind: 'usd', amount: 0 }));
       const when = d.completed || d.drafted;
       const gap = r => days(r.date, when);                                   // 결의서 날짜와 줄 날짜 차이(일)
@@ -716,13 +719,14 @@
         if (bRow) {
           used.add(bRow.row);
           const parts = d.sites.map(s => ({ site: s, amount: d.shares[s] || 0 }));
+          if (d.unassigned > 0) parts.push({ site: '', amount: d.unassigned });
           return add(Object.assign(base, { kind: 'split', amount: d.total, row: bRow, parts, checked: d.bundleOK }));
         }
       }
       if (amt) return add(Object.assign(base, { kind: 'missing', amount: amt, amountEdit: amt, siteName: site, memo: memoFor(site, d), date: d.completed || d.drafted, checked: false }));
       // 묶음인데 이 현장 금액을 모름 + 일자별 기록에도 없음
       return add(Object.assign(base, { kind: 'missingBundle', amount: 0, date: d.completed || d.drafted,
-        parts: d.sites.map(s => ({ site: s, amount: d.shares[s] || 0 })), checked: false }));
+        parts: d.sites.map(s => ({ site: s, amount: d.shares[s] || 0 })).concat(d.unassigned > 0 ? [{ site: '', amount: d.unassigned }] : []), checked: false }));
     });
 
     // 결의서와 안 맞은 이 현장 지출 줄
@@ -759,8 +763,9 @@
   // 결재선: 김지현 → 이도훈 ✓ 2025-11-26 완료 / 이도훈 대기
   function apprText(d) {
     const line = (d.line || []).filter(Boolean);
-    if (!d.approved) return `${esc(line.join(' → '))}${line.length ? ' · ' : ''}<b>${esc(d.current)} 대기</b> <span class="hm-tag hm-n">미승인</span>`;
-    return `${esc(line.join(' → '))} ✓ &nbsp;${esc(d.completed || d.drafted)} 완료`;
+    const pa = d.post ? ' <span class="hm-tag hm-g">사후결제</span>' : '';
+    if (!d.approved) return `${esc(line.join(' → '))}${line.length ? ' · ' : ''}<b>${esc(d.current)} 대기</b> <span class="hm-tag hm-n">미승인</span>${pa}`;
+    return `${esc(line.join(' → '))} ✓ &nbsp;${esc(d.completed || d.drafted)} 완료${pa}`;
   }
   function siteText(it) {
     const d = it.doc;
@@ -854,12 +859,13 @@
     if (it.kind === 'split' || it.kind === 'missingBundle') extra = `<div class="hm-add">${splitEditor(it)}</div>`;
     const att = d.attachments && d.attachments.length && (it.kind === 'split' || it.kind === 'missingBundle') && d.needAttach
       ? `<div class="hm-note mut">📎 ${d.attachments.map(esc).join(', ')} — ${docLink(d, '한비로에서 첨부 보기')}</div>` : '';
+    const unas = d.bundle && d.unassigned > 0 && it.kind !== 'check' ? `<div class="hm-note">⚠ 현장으로 인식 못한 금액 ${won(d.unassigned)} (결의 합계 ${won(d.total)} 중) — 이 현장 몫에는 넣지 않았습니다. 품목을 한비로에서 확인하세요.</div>` : '';
     const cmt = d.comments && !/^0\/0$/.test(d.comments) ? `<div class="hm-note mut">💬 의견/변경기록 ${esc(d.comments)} — 한비로에서 확인</div>` : '';
     return `<div class="hm-card ${color}">
       <label class="r1">${canCheck ? `<input type="checkbox" data-k="${it.key}" ${it.checked ? 'checked' : ''}>` : ''}<span class="ttl">${docLink(d)}</span><span class="amt">${won(it.amount || d.total)}</span></label>
       <div class="hm-kv"><span>발전소</span><span>${siteText(it)}</span><span>거래처</span><span>${esc(d.vendor || '?')}</span><span>결재</span><span>${apprText(d)}</span>
       ${d.bundle && it.kind !== 'check' ? `<span>결의 합계</span><span>${won(d.total)}${d.share ? ' · 이 현장 ' + won(d.share) : ''}</span>` : ''}</div>
-      ${extra}${att}${cmt}</div>`;
+      ${extra}${unas}${att}${cmt}</div>`;
   }
 
   function memoFor(site, d) { return site + ' ' + shortTitle(d.title, namesOf(site).concat(d.sites)); }
