@@ -3353,7 +3353,7 @@ body.embed main{padding:20px 24px 32px}
       return zipStore(tpl.order.map(function (name) { return { name: name, data: name === 'word/document.xml' ? enc.encode(doc) : b64(tpl.parts[name]) }; }));
     });
   }
-  function fileName(f, kind) { return (kind === '미납공문' ? '잔금미납안내공문_' : '내용증명_') + String(f.site || '발전소').replace(/[\\\/:*?"<>|]/g, '_') + '_' + String(f.date || '').replace(/-/g, '') + '.docx'; }
+  function fileName(f, kind) { return String(f.site || '발전소').replace(/[\\\/:*?"<>|]/g, '_') + '_' + (kind === '미납공문' ? '잔금미납안내공문' : '내용증명') + '_' + String(f.date || '').replace(/-/g, '') + '.docx'; }
   function saveBlob(name, blob) { var url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 8000); }
   var DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   function nfPick(name) {
