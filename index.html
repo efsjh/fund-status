@@ -3208,20 +3208,55 @@ body.embed main{padding:20px 24px 32px}
   function nextDocNo(date) { var ymd = String(date || isoToday()).replace(/-/g, ''); var n = lgGet().filter(function (r) { return r.kind === '미납공문' && String(r.docNo || '').indexOf(ymd + '-') === 0; }).length + 1; return ymd + '-' + ('0' + n).slice(-2); }
   function nfErp(name) { var k = norm(name), r = null; items().forEach(function (it) { if (!r && norm(it.name) === k) r = it; }); return r; }
   function nfAmt(n) { var e = nfErp(n.site); return e ? (Number(e.balance) || 0) : (Number(n.amt) || 0); }
+  // 사업주: 채권관리(e)와 같은 현장을 현장관리에서 '담당지사 + 설치용량'이 모두 같은 행으로 찾아 그 사업주를 씀
+  function nfSiteOwner(e) {
+    var res = { owner: '', n: 0, names: [] };
+    if (!e) return res;
+    var cap = siteCap(e), br = branchKey(e.branch);
+    if (!cap || !br) return res;
+    var hit = [];
+    ((S.sites && S.sites.items) || []).forEach(function (s) {
+      var c2 = siteCap(s), b2 = branchKey(s.branch);
+      if (!c2 || !b2) return;
+      if (b2 === br && Math.abs(cap - c2) <= Math.max(0.01, cap * 0.0005) && s.owner) hit.push(s);
+    });
+    if (hit.length > 1) {   // 여럿이면 이름 앞부분이 같은 것으로 좁힘
+      var nb = nameBase(e.name), nar = hit.filter(function (s) { return nameBase(s.name) === nb; });
+      if (nar.length) hit = nar;
+    }
+    var owners = {}; hit.forEach(function (s) { owners[personKey(s.owner)] = s.owner; });
+    var ks = Object.keys(owners);
+    res.n = ks.length; res.names = ks.map(function (k) { return owners[k]; });
+    if (ks.length === 1) res.owner = owners[ks[0]];
+    return res;
+  }
+  // 채권관리(e)에서 주소·계약일·총 공사대금·기수령액을 채워 넣음 (fill에 이미 있는 값은 유지)
+  function nfEnrich(fill, e) {
+    if (!e) return fill;
+    var bal = Number(e.balance) || 0, paid = Number(e.paid) || 0, total = Number(e.amount || e.total) || (paid ? paid + bal : 0);
+    if (!fill.addr) fill.addr = e.address || '';
+    if (!fill.cdate) fill.cdate = e.contractDate || '';
+    if (!fill.paid) fill.paid = won(paid);
+    if (!fill.total) fill.total = won(total);
+    var so = nfSiteOwner(e);
+    fill.owner = so.owner || fill.owner || e.owner || '';
+    fill.ownerNote = so.owner ? '' : (so.n > 1 ? '현장관리에서 담당지사·설치용량이 같은 사업주가 ' + so.n + '명입니다 (' + so.names.join(', ') + '). 직접 확인해 주세요.' : (S.sites ? '현장관리에서 담당지사·설치용량이 같은 현장을 찾지 못했습니다.' : 'ERP 현장관리를 불러오지 못했습니다.'));
+    return fill;
+  }
   function nfSources() {
     var out = [], seen = {};
     ((S.sheets && S.sheets.notices) || []).forEach(function (n, i) {
       if (!n.site) return; seen[norm(n.site)] = 1;
       var e = nfErp(n.site), amt = e ? (Number(e.balance) || 0) : n.amt;
       out.push({ name: n.site, sub: '미납공문 대상 · ' + (e ? 'ERP 잔금 ' : '미납 ') + fmt(amt) + '원' + (n.due ? ' · 기한 ' + dot(toIso(n.due) || n.due) : ''),
-        fill: { site: n.site, owner: n.owner || (e && e.owner) || '', idate: toIso(n.insp), ddate: toIso(n.due) || monthEnd(toIso(n.insp)), due: won(amt) } });
+        fill: nfEnrich({ site: n.site, owner: n.owner || '', idate: toIso(n.insp), ddate: toIso(n.due) || monthEnd(toIso(n.insp)), due: won(amt) }, e) });
     });
     items().forEach(function (it) {
       var bal = Number(it.balance) || 0; if (bal <= 0 || seen[norm(it.name)]) return; seen[norm(it.name)] = 1;
       var idate = it.inspectionPlanned ? '' : (it.inspectionDate || '');
       var paid = Number(it.paid) || 0, total = Number(it.amount || it.total) || (paid ? paid + bal : 0);
       out.push({ name: it.name, sub: 'ERP 잔금 ' + fmt(bal) + '원',
-        fill: { site: it.name, owner: it.owner || '', addr: it.address || '', cdate: it.contractDate || '', idate: idate, ddate: monthEnd(idate), due: won(bal), paid: won(paid), total: won(total) } });
+        fill: nfEnrich({ site: it.name, owner: it.owner || '', addr: it.address || '', cdate: it.contractDate || '', idate: idate, ddate: monthEnd(idate), due: won(bal), paid: won(paid), total: won(total) }, it) });
     });
     return out;
   }
@@ -3271,12 +3306,12 @@ body.embed main{padding:20px 24px 32px}
     var g2 = 'grid-template-columns:110px 80px minmax(120px,1fr) 110px 140px 120px 160px 150px';
     out += '<section class="card sec"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:12px"><h2>미납공문 · 내용증명 발송대장</h2><span style="display:flex;gap:10px;align-items:center"><span class="num muted" style="font-size:13px">' + L.length + '건</span><button class="tab" id="lgCsv">엑셀(CSV) 받기</button></span></div>' +
       '<span class="muted" style="font-size:12px">발송대장은 이 브라우저에 저장됩니다.</span><div class="scroll"><div style="min-width:900px">' +
-      '<div class="head" style="' + g2 + '"><span class="th">시행일자</span><span class="th">종류</span><span class="th">발전소</span><span class="th">사업주</span><span class="th r">금액</span><span class="th">상태</span><span class="th">등기번호</span><span class="th">파일</span></div>' +
+      '<div class="head" style="' + g2 + '"><span class="th">시행일자</span><span class="th">종류</span><span class="th">발전소</span><span class="th">사업주</span><span class="th r">금액</span><span class="th">상태</span><span class="th">비고</span><span class="th">파일</span></div>' +
       (L.length ? L.map(function (r) {
         var unp = r.kind === '미납공문';
         return '<div class="row" style="' + g2 + ';font-size:14px;min-height:52px"><span class="num" style="color:var(--sub2)">' + dot(r.date) + '</span><span><span class="chip" style="border-radius:6px;' + (unp ? 'background:#FEF3C7;color:#92400E' : 'background:#FFE4E6;color:#9F1239') + '">' + h(r.kind) + '</span></span><span style="font-weight:600">' + h(r.site) + '</span><span style="color:var(--sub2)">' + h(r.owner || '') + '</span><span class="num r" style="font-weight:600;color:var(--red)">' + fmt(r.amount) + '</span>' +
           '<select data-lgst="' + r.id + '" aria-label="상태" style="min-height:36px;border:1px solid #D9DFD6;border-radius:8px;font-size:13px;background:#FFF">' + ['작성', '발송', '수령', '입금완료', '보류'].map(function (s) { return '<option' + (r.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
-          '<input data-lgreg="' + r.id + '" aria-label="등기번호" placeholder="등기번호" value="' + h(r.reg || '') + '" style="min-height:36px;padding:0 8px;border:1px solid #D9DFD6;border-radius:8px;font-size:13px;min-width:0">' +
+          '<input data-lgreg="' + r.id + '" aria-label="비고" placeholder="비고" value="' + h(r.reg || '') + '" style="min-height:36px;padding:0 8px;border:1px solid #D9DFD6;border-radius:8px;font-size:13px;min-width:0">' +
           '<span style="display:flex;gap:6px"><button class="tab" data-lgagain="' + r.id + '" style="min-height:36px;border-radius:8px;padding:0 10px">다시 받기</button><button class="tab" data-lgdel="' + r.id + '" style="min-height:36px;border-radius:8px;padding:0 10px;color:var(--red)">' + (S.nfDel === r.id ? '삭제 확인' : '삭제') + '</button></span></div>';
       }).join('') : '<div class="muted" style="padding:24px 0;text-align:center;font-size:14px">아직 작성한 공문이 없습니다. 위에서 Word 파일을 만들면 여기에 기록됩니다.</div>') + '</div></div></section>';
 
@@ -3325,7 +3360,7 @@ body.embed main{padding:20px 24px 32px}
   function nfPick(name) {
     var o = nfSources().filter(function (x) { return x.name === name; })[0];
     S.nf = Object.assign(emptyForm(), o ? o.fill : { site: name });
-    S.nfQ = ''; S.nfOpen = false; S.nfMsg = o ? '' : name + ' — 불러온 정보가 없어 직접 입력해 주세요';
+    S.nfQ = ''; S.nfOpen = false; S.nfMsg = o ? (o.fill.ownerNote || '') : name + ' — 불러온 정보가 없어 직접 입력해 주세요';
     if (S.page !== 'notice') S.page = 'notice';
     render(); window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -3350,7 +3385,7 @@ body.embed main{padding:20px 24px 32px}
     else if (t.id === 'nfMake') nfMake();
     else if (t.id === 'nfReset') { S.nf = emptyForm(); S.nfQ = ''; S.nfMsg = ''; render(); }
     else if (t.id === 'lgCsv') {
-      var rows = [['시행일자', '종류', '문서번호', '발전소', '사업주', '금액', '상태', '등기번호']].concat(lgGet().map(function (r) { return [r.date, r.kind, r.docNo || '', r.site, r.owner || '', r.amount, r.status, r.reg || '']; }));
+      var rows = [['시행일자', '종류', '문서번호', '발전소', '사업주', '금액', '상태', '비고']].concat(lgGet().map(function (r) { return [r.date, r.kind, r.docNo || '', r.site, r.owner || '', r.amount, r.status, r.reg || '']; }));
       var csv = rows.map(function (r) { return r.map(function (c) { c = String(c == null ? '' : c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\r\n');
       saveBlob('공문발송대장_' + isoToday().replace(/-/g, '') + '.csv', new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
     }
