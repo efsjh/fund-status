@@ -3208,39 +3208,38 @@ body.embed main{padding:20px 24px 32px}
   function nextDocNo(date) { var ymd = String(date || isoToday()).replace(/-/g, ''); var n = lgGet().filter(function (r) { return r.kind === '미납공문' && String(r.docNo || '').indexOf(ymd + '-') === 0; }).length + 1; return ymd + '-' + ('0' + n).slice(-2); }
   function nfErp(name) { var k = norm(name), r = null; items().forEach(function (it) { if (!r && norm(it.name) === k) r = it; }); return r; }
   function nfAmt(n) { var e = nfErp(n.site); return e ? (Number(e.balance) || 0) : (Number(n.amt) || 0); }
-  // 사업주: 채권관리(e)와 같은 현장을 현장관리에서 '담당지사 + 설치용량'이 모두 같은 행으로 찾아 그 사업주를 씀
+  // 채권관리(e)에 연결된 현장관리 현장 찾기: 1) 채권의 호기(units.siteId)로 직접 연결된 현장
+  // 2) 연결이 없으면 같은 이름 + 담당지사가 같은 현장. 후보가 여럿이면 설치용량(합계)이 맞는 쪽으로 좁힘
+  function nfSites(e) {
+    var L = (S.sites && S.sites.items) || [], hit = [];
+    if (!e || !L.length) return hit;
+    var ids = {}; (e.units || []).forEach(function (u) { if (u && u.siteId) ids[u.siteId] = 1; });
+    L.forEach(function (s) { if (ids[s.id]) hit.push(s); });
+    if (hit.length) return hit;
+    var br = branchKey(e.branch), nk = mkey(e.name);
+    var same = L.filter(function (s) { return mkey(s.name) === nk && (!br || !s.branch || branchKey(s.branch) === br); });
+    if (same.length > 1 && br) { var byBr = same.filter(function (s) { return branchKey(s.branch) === br; }); if (byBr.length) same = byBr; }
+    return same;
+  }
   function nfSiteOwner(e) {
-    var res = { owner: '', n: 0, names: [] };
-    if (!e) return res;
-    var cap = siteCap(e), br = branchKey(e.branch);
-    if (!cap || !br) return res;
-    var hit = [];
-    ((S.sites && S.sites.items) || []).forEach(function (s) {
-      var c2 = siteCap(s), b2 = branchKey(s.branch);
-      if (!c2 || !b2) return;
-      if (b2 === br && Math.abs(cap - c2) <= Math.max(0.01, cap * 0.0005) && s.owner) hit.push(s);
-    });
-    if (hit.length > 1) {   // 여럿이면 이름 앞부분이 같은 것으로 좁힘
-      var nb = nameBase(e.name), nar = hit.filter(function (s) { return nameBase(s.name) === nb; });
-      if (nar.length) hit = nar;
-    }
-    var owners = {}; hit.forEach(function (s) { owners[personKey(s.owner)] = s.owner; });
+    var res = { owner: '', n: 0, names: [], sites: [] };
+    var hit = nfSites(e); res.sites = hit;
+    var owners = {}; hit.forEach(function (s) { if (s.owner) owners[personKey(s.owner)] = s.owner; });
     var ks = Object.keys(owners);
     res.n = ks.length; res.names = ks.map(function (k) { return owners[k]; });
     if (ks.length === 1) res.owner = owners[ks[0]];
     return res;
   }
-  // 채권관리(e)에서 주소·계약일·총 공사대금·기수령액을 채워 넣음 (fill에 이미 있는 값은 유지)
+  // 채권관리(e)에서 총 공사대금·기수령액을, 현장관리에서 사업주·계약일을 채움 (fill에 이미 있는 값은 유지)
   function nfEnrich(fill, e) {
     if (!e) return fill;
-    var bal = Number(e.balance) || 0, paid = Number(e.paid) || 0, total = Number(e.amount || e.total) || (paid ? paid + bal : 0);
-    if (!fill.addr) fill.addr = e.address || '';
-    if (!fill.cdate) fill.cdate = e.contractDate || '';
-    if (!fill.paid) fill.paid = won(paid);
-    if (!fill.total) fill.total = won(total);
-    var so = nfSiteOwner(e);
-    fill.owner = so.owner || fill.owner || e.owner || '';
-    fill.ownerNote = so.owner ? '' : (so.n > 1 ? '현장관리에서 담당지사·설치용량이 같은 사업주가 ' + so.n + '명입니다 (' + so.names.join(', ') + '). 직접 확인해 주세요.' : (S.sites ? '현장관리에서 담당지사·설치용량이 같은 현장을 찾지 못했습니다.' : 'ERP 현장관리를 불러오지 못했습니다.'));
+    var total = (Number(e.contractAmount) || 0) + (Number(e.extraWork) || 0), paid = Number(e.collected) || 0;
+    if (total) fill.total = won(total);
+    if (total || paid) fill.paid = won(paid);
+    var so = nfSiteOwner(e), s0 = so.sites[0];
+    if (!fill.cdate && s0 && s0.contractDate) fill.cdate = String(s0.contractDate).slice(0, 10);
+    fill.owner = so.owner || fill.owner || '';
+    fill.ownerNote = so.owner ? '' : (so.n > 1 ? '현장관리에서 사업주가 ' + so.n + '명으로 나옵니다 (' + so.names.join(', ') + '). 직접 확인해 주세요.' : (S.sites ? '현장관리에서 일치하는 현장(담당지사·설치용량)을 찾지 못했습니다. 사업주는 직접 입력해 주세요.' : 'ERP 현장관리를 불러오지 못했습니다.'));
     return fill;
   }
   function nfSources() {
