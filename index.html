@@ -3347,8 +3347,15 @@ body.embed main{padding:20px 24px 32px}
   function makeDocx(f, kind) {
     var get = TPLS[kind] ? Promise.resolve(TPLS[kind]) : fetch(TPL_SRC[kind] + '?v=3').then(function (r) { if (!r.ok) throw new Error('양식 파일 없음'); return r.json(); }).then(function (t) { TPLS[kind] = t; return t; });
     return get.then(function (tpl) {
+      var tdoc = tpl.doc;
+      if (kind === '내용증명') {   // 제목 아래 1칸 · 마지막 날짜 위 1칸 · 마지막 날짜 아래 2칸 띄우기
+        var allP = tdoc.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || [], blank = allP[11] && !/<w:t[ >]/.test(allP[11]) ? allP[11] : '<w:p/>';
+        var li = tdoc.lastIndexOf('{{시행일자}}'), ps = Math.max(tdoc.lastIndexOf('<w:p>', li), tdoc.lastIndexOf('<w:p ', li)), pe = tdoc.indexOf('</w:p>', li) + 6;
+        if (li > 0 && ps >= 0) tdoc = tdoc.slice(0, ps) + blank + tdoc.slice(ps, pe) + blank + blank + tdoc.slice(pe);
+        var t0 = tdoc.indexOf('</w:p>') + 6; if (t0 > 6) tdoc = tdoc.slice(0, t0) + blank + tdoc.slice(t0);
+      }
       var vals = docVals(f, kind), esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
-      var doc = tpl.doc.replace(/\{\{([^}]+)\}\}/g, function (m, k) { return esc(vals[k]); }).replace(/<w:highlight w:val="yellow"\/>/g, '');
+      var doc = tdoc.replace(/\{\{([^}]+)\}\}/g, function (m, k) { return esc(vals[k]); }).replace(/<w:highlight w:val="yellow"\/>/g, '');
       var enc = new TextEncoder(), b64 = function (b) { var s = atob(b), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
       return zipStore(tpl.order.map(function (name) { return { name: name, data: name === 'word/document.xml' ? enc.encode(doc) : b64(tpl.parts[name]) }; }));
     });
